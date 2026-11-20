@@ -1,0 +1,216 @@
+"""Explicit local database initialization and small internal persistence helpers."""
+
+import json
+from datetime import date
+import os
+from pathlib import Path
+
+import duckdb
+
+
+SERIES_FIELDS = ("series_id", "name", "kind", "provider", "provider_code", "frequency",
+                 "unit", "currency", "calendar", "timezone", "value_kind", "adjustment", "metadata")
+OBS_FIELDS = ("series_id", "observation_date", "value", "status", "vintage_date", "published_at")
+PRICE_FIELDS = ("series_id", "session_date", "open", "high", "low", "close", "volume", "adjusted_close", "quality")
+
+
+def database_path():
+    return Path(os.environ.get("FINANCIAL_DATA_HOME", "~/.financial_data")).expanduser() / "financial_data.duckdb"
+
+
+def connect():
+    """Open an existing database for reading without creating or migrating it."""
+    path = database_path()
+    if not path.is_file():
+        raise FileNotFoundError(f"Database not initialized: {path}. Call financial_data.init() first.")
+    con = duckdb.connect(str(path), read_only=True)
+    try:
+        version = con.execute("SELECT version FROM schema_version").fetchall()
+        if version not in ([(1,)], [(2,)]):
+            raise RuntimeError("Unsupported database schema version")
+    except Exception:
+        con.close()
+        raise
+    return con
+
+
+def init():
+    """Create the initial schema explicitly; never modify an existing database."""
+    path = database_path()
+    if path.exists():
+        raise FileExistsError(f"Database already exists: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(str(path))
+    try:
+        con.execute("BEGIN TRANSACTION")
+        con.execute("CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (2)")
+        con.execute("CREATE SEQUENCE version_ids START 1")
+        con.execute("""CREATE TABLE series (
+            series_id VARCHAR PRIMARY KEY, name VARCHAR NOT NULL, kind VARCHAR NOT NULL CHECK (kind IN ('macro', 'market')),
+            provider VARCHAR NOT NULL, provider_code VARCHAR NOT NULL, frequency VARCHAR, unit VARCHAR,
+            currency VARCHAR, calendar VARCHAR, timezone VARCHAR, value_kind VARCHAR, adjustment VARCHAR, metadata JSON)""")
+        con.execute("""CREATE TABLE observations (
+            id BIGINT PRIMARY KEY DEFAULT nextval('version_ids'), series_id VARCHAR NOT NULL REFERENCES series(series_id),
+            observation_date DATE NOT NULL, value DOUBLE, status VARCHAR, vintage_date DATE,
+            published_at TIMESTAMPTZ, fetched_at TIMESTAMPTZ NOT NULL)""")
+        con.execute("""CREATE TABLE prices (
+            id BIGINT PRIMARY KEY DEFAULT nextval('version_ids'), series_id VARCHAR NOT NULL REFERENCES series(series_id),
+            session_date DATE NOT NULL, open DOUBLE, high DOUBLE, low DOUBLE, close DOUBLE, volume DOUBLE,
+            adjusted_close DOUBLE, quality VARCHAR, fetched_at TIMESTAMPTZ NOT NULL)""")
+        con.execute("""CREATE TABLE corporate_actions (
+            series_id VARCHAR NOT NULL REFERENCES series(series_id), action_type VARCHAR NOT NULL,
+            effective_date DATE NOT NULL, amount DOUBLE, ratio DOUBLE, currency VARCHAR, source VARCHAR NOT NULL,
+            fetched_at TIMESTAMPTZ NOT NULL)""")
+        con.execute("""CREATE TABLE sync_logs (
+            provider VARCHAR, series_id VARCHAR, started_at TIMESTAMPTZ NOT NULL, finished_at TIMESTAMPTZ,
+            status VARCHAR NOT NULL, rows_new INTEGER, rows_modified INTEGER, rows_ignored INTEGER,
+            last_date DATE, error VARCHAR, quality JSON)""")
+        _create_vintage_tables(con)
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    finally:
+        con.close()
+    return path
+
+
+
+def _create_vintage_tables(con):
+    con.execute("""CREATE TABLE vintage_snapshots (
+        series_id VARCHAR NOT NULL REFERENCES series(series_id), as_of DATE NOT NULL,
+        fetched_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (series_id, as_of))""")
+    con.execute("""CREATE TABLE vintage_observations (
+        series_id VARCHAR NOT NULL, as_of DATE NOT NULL, observation_date DATE NOT NULL,
+        value DOUBLE, PRIMARY KEY (series_id, as_of, observation_date),
+        FOREIGN KEY (series_id, as_of) REFERENCES vintage_snapshots(series_id, as_of))""")
+
+
+def migrate():
+    """Explicitly migrate version 1 to version 2; never run on reads."""
+    with _write_connection() as con:
+        version = con.execute("SELECT version FROM schema_version").fetchone()[0]
+        if version == 2:
+            return
+        if version != 1:
+            raise RuntimeError("Unsupported database schema version")
+        con.execute("BEGIN TRANSACTION")
+        try:
+            _create_vintage_tables(con)
+            con.execute("UPDATE schema_version SET version = 2")
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+
+
+def write_vintage(series_id, as_of, fetched_at, records):
+    """Write a complete official snapshot atomically without overwriting history."""
+    with _write_connection() as con:
+        if con.execute("SELECT version FROM schema_version").fetchone()[0] != 2:
+            raise RuntimeError("Run financial_data.migrate() before storing vintages")
+        con.execute("BEGIN TRANSACTION")
+        try:
+            exists = con.execute("SELECT 1 FROM vintage_snapshots WHERE series_id = ? AND as_of = ?", [series_id, as_of]).fetchone()
+            if exists:
+                previous = con.execute("SELECT observation_date, value FROM vintage_observations WHERE series_id = ? AND as_of = ? ORDER BY observation_date", [series_id, as_of]).fetchall()
+                incoming = sorted((date.fromisoformat(r["observation_date"]), r["value"]) for r in records)
+                if previous != incoming:
+                    raise ValueError("Existing vintage snapshot differs; no overwrite performed")
+            else:
+                con.execute("INSERT INTO vintage_snapshots VALUES (?, ?, ?)", [series_id, as_of, fetched_at])
+                if records:
+                    con.executemany("INSERT INTO vintage_observations VALUES (?, ?, ?, ?)", [(series_id, as_of, r["observation_date"], r["value"]) for r in records])
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+
+
+def _write_connection():
+    # Check existence and version without a writable open that could create a database.
+    with connect() as con:
+        pass
+    return duckdb.connect(str(database_path()))
+
+
+def write_series(record):
+    """Insert one immutable series definition. Identical registrations are harmless."""
+    values = [record.get(field) for field in SERIES_FIELDS]
+    if values[-1] is not None:
+        values[-1] = json.dumps(values[-1], sort_keys=True)
+    with _write_connection() as con:
+        existing = con.execute("SELECT " + ", ".join(SERIES_FIELDS) + " FROM series WHERE series_id = ?", [values[0]]).fetchone()
+        if existing:
+            old = list(existing)
+            if old[-1] is not None:
+                old[-1] = json.dumps(json.loads(old[-1]), sort_keys=True)
+            if old != values:
+                raise ValueError(f"Series definition is immutable: {values[0]}")
+            return
+        con.execute("INSERT INTO series VALUES (" + ", ".join("?" for _ in values) + ")", values)
+
+
+def _write_versions(table, fields, records, kind, log=None):
+    """Append changes only; repeated identical latest versions are ignored."""
+    with _write_connection() as con:
+        con.execute("BEGIN TRANSACTION")
+        try:
+            counts = {"rows_new": 0, "rows_modified": 0, "rows_ignored": 0}
+            for record in records:
+                values = [record.get(field) for field in fields]
+                if record.get("fetched_at") is None:
+                    raise ValueError("fetched_at is required")
+                row = con.execute("SELECT kind FROM series WHERE series_id = ?", [values[0]]).fetchone()
+                if row is None or row[0] != kind:
+                    raise ValueError(f"Unknown series or incorrect kind: {values[0]}")
+                latest = con.execute(
+                    f"SELECT {', '.join(fields[2:])}, fetched_at FROM {table} WHERE series_id = ? AND {fields[1]} = ? ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                    values[:2],
+                ).fetchone()
+                if latest is not None:
+                    # Compare using DuckDB's own typed values, including NULL semantics.
+                    equal = con.execute("SELECT " + " AND ".join("? IS NOT DISTINCT FROM ?" for _ in fields[2:]),
+                                        [item for pair in zip(latest[:-1], values[2:]) for item in pair]).fetchone()[0]
+                    if equal:
+                        counts["rows_ignored"] += 1
+                        continue
+                    if con.execute("SELECT ?::TIMESTAMPTZ <= ?::TIMESTAMPTZ", [record['fetched_at'], latest[-1]]).fetchone()[0]:
+                        raise ValueError("Changed versions require a later fetched_at")
+                counts["rows_modified" if latest is not None else "rows_new"] += 1
+                cols = (*fields, "fetched_at")
+                con.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", values + [record["fetched_at"]])
+            if log is not None:
+                _insert_log(con, {**log, **counts})
+            con.execute("COMMIT")
+            return counts
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+
+
+def _insert_log(con, log):
+    fields = ("provider", "series_id", "started_at", "finished_at", "status", "rows_new", "rows_modified", "rows_ignored", "last_date", "error", "quality")
+    values = [json.dumps(log.get(field)) if field == "quality" and log.get(field) is not None else log.get(field) for field in fields]
+    con.execute("INSERT INTO sync_logs (" + ", ".join(fields) + ") VALUES (" + ", ".join("?" for _ in fields) + ")", values)
+
+
+def write_log(log):
+    with _write_connection() as con:
+        _insert_log(con, log)
+
+
+def write_sync(records, log):
+    return _write_versions("observations", OBS_FIELDS, records, "macro", log)
+
+
+def write_observations(records):
+    _write_versions("observations", OBS_FIELDS, records, "macro")
+
+
+def write_prices(records):
+    _write_versions("prices", PRICE_FIELDS, records, "market")
+
+
+def write_price_sync(records, log):
+    return _write_versions("prices", PRICE_FIELDS, records, "market", log)

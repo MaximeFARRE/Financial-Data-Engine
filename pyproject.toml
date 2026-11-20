@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "financial-data-engine"
+version = "0.0.1"
+description = "Local financial data collection, validation and analytics library"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Proprietary — license to be decided"}
+authors = []
+dependencies = [
+  "duckdb>=1.2",
+  "pandas>=2.1",
+  "pytz",  # DuckDB reads TIMESTAMPTZ values through pytz
+]
+
+[project.scripts]
+financial-data = "financial_data.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

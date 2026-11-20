@@ -1,0 +1,166 @@
+# Spécification — Financial Data Engine
+
+Ce document est la **référence fonctionnelle et technique** du projet. Il définit les invariants, pas une obligation de construire tout immédiatement. Pour la séquence d'implémentation, voir `CODEX_TASKS.md`. La phase 4 ajoute les connecteurs DBnomics, Stooq et Cboe ainsi que les indicateurs drawdown et z-score ; la phase 3 fournit une migration explicite, des clichés FRED à date exacte pour `as_of`, les prix quotidiens bruts Alpha Vantage et des indicateurs rétrospectifs. Voir le README pour les garanties et limites effectives ; les intégrations réseau FRED et Alpha Vantage ne sont pas encore vérifiées avec une clé valide.
+
+## 1. Périmètre et principes
+
+- **Public** : Portfolio Engine, outils de gestion de patrimoine, recherche macro, scripts Python et futurs projets.
+- **Cible** : quelques centaines puis des milliers de séries, 20 à 30 ans d'historique (voire davantage), au maximum quelques dizaines de fournisseurs.
+- **Priorités** : justesse, traçabilité, API simple, synchronisations reproductibles, peu de code.
+- **Non-objectifs V1** : tick-by-tick, streaming haute fréquence, serveur multiutilisateurs, API HTTP, UI, redistribution publique de données protégées.
+- **Contrainte métier** : une série ne change pas silencieusement de définition, devise, fournisseur, unité ni de convention d'ajustement au cours du temps.
+
+## 2. Contrat de la bibliothèque
+
+API publique cible (à implémenter progressivement) :
+
+```python
+import financial_data as fd
+
+fd.get("US_CPI", start="2000-01-01", end="2026-01-01")
+fd.get(["SP500", "US_10Y"], start="2010-01-01")
+fd.get("US_CPI", as_of="2020-06-15")
+fd.get_prices("LQQ", start="2015-01-01")  # OHLCV avec champs explicites
+fd.search("taux 10 ans")
+fd.metadata("SP500")
+fd.sma("SP500", window=200)
+fd.indicator("spread", ["US_10Y", "US_2Y"])
+fd.sync(series=["US_CPI", "SP500"])
+fd.status()
+```
+
+- Retours par défaut : `pandas.Series` pour une série, `pandas.DataFrame` pour plusieurs séries et OHLCV.
+- Dates triées, types cohérents, identifiant de série explicite ; le multicourbe fait une **union de dates sans forward-fill** par défaut.
+- Le `get()` de marché choisit un **champ documenté** (par défaut `close`), jamais un total return inventé. `get_prices()` permet de choisir OHLCV et de connaître l'ajustement réel.
+- La fréquence native reste intacte : une série mensuelle n'est pas « quotidienne » par interpolation automatique.
+- `as_of` = **état publiquement connaissable à la date** seulement si les métadonnées de publication/versions le permettent. Si non, lever une erreur explicite ou indiquer l'absence de garantie : jamais de faux historique point-in-time.
+- Une interface publique courte et stable ; pas d'obligation pour l'appelant de connaître DuckDB, FRED ou les chemins internes.
+
+## 3. Stockage — 5 tables initiales (DuckDB)
+
+L'objectif est **cinq tables**, pas une table par indicateur ou fournisseur. Un modèle relationnel minimal suffit ; les colonnes listées sont des **champs conceptuels**, Codex doit fixer des types et contraintes cohérents.
+
+### A. `series` — registre des séries
+
+Une ligne par série source logique **et par définition immuable** :
+
+| Champ | Sens |
+|---|---|
+| `series_id` | Identifiant interne stable (`US_CPI`, `SP500`, `LQQ`...) |
+| `name`, `kind` | Nom lisible ; `macro` / `market` / autre |
+| `provider`, `provider_code` | Fournisseur et identifiant d'origine |
+| `frequency`, `unit`, `currency` | Fréquence, unité, devise si pertinent |
+| `calendar`, `timezone` | Calendrier de marché et fuseau si pertinents |
+| `value_kind`, `adjustment` | Niveau de prix, rendement total, prix ajusté, etc. |
+| `metadata` | JSON pour les propriétés rares : saisonnalité, licence, méthodologie, lien de source, note de qualité... |
+
+**Choix de simplicité** : `series_id` pointe vers **une source et une définition précises**. Deux fournisseurs pour le même indicateur = deux identifiants distincts (ou un alias explicite résolu en amont). Ne pas fusionner silencieusement des séries « équivalentes ». Les aliases et tables de correspondance ne seront ajoutés que lorsqu'un besoin réel le justifiera.
+
+### B. `observations` — données temporelles non OHLCV
+
+- `series_id`, `observation_date`/période, `value` numérique ; statut éventuel (`provisoire`, etc.).
+- `vintage_date` / date de version **si la source la donne**.
+- `published_at` / `available_at` **uniquement si connu avec une fiabilité documentée**, éventuellement date sans heure selon la source.
+- `fetched_at` : horodatage de notre collecte (distinct de la date de publication).
+- Provenance rattachée à `series_id`, et métadonnées additionnelles limitées si nécessaires.
+- En cas de **révision de valeur**, conserver l'ancienne et la nouvelle version ; l'ingestion idempotente ne crée pas de duplicata pour une valeur identique.
+
+**Différences fondamentales** :
+1. `observation_date` = date/période à laquelle l'indicateur s'applique (ex. CPI de janvier).
+2. `published_at` / `vintage_date` = quand le marché a pu connaître la donnée, **si connu**.
+3. `fetched_at` = quand notre moteur a constaté la donnée.
+
+L'historique « observé depuis que nous collectons » **ne remplace pas** un historique officiel des publications. Pour une reconstitution point-in-time, utiliser par priorité les vintages officiels (ex. ALFRED), documenter leur précision temporelle et ne pas extrapoler des horodatages absents. Un simple `fetched_at` ne garantit pas qu'une donnée était publiquement disponible plus tôt.
+
+### C. `prices` — données quotidiennes de marché
+
+- `series_id`, `session_date`, `open`, `high`, `low`, `close`, `volume` (nullable), éventuellement `adjusted_close` selon sens attesté ; `fetched_at` et statut qualité.
+- Les champs impossibles pour un indice (ex. volume) restent **NULL**, pas 0 inventé.
+- Une séance inexistante n'est pas une ligne manquante à remplir. Aucun week-end créé artificiellement.
+- Si un fournisseur corrige ses cours, conserver une trace exploitable de la correction (version/changement constaté) sans dupliquer les rechargements identiques. Le choix SQL le plus simple et les coûts associés doivent être explicités.
+- **Pas de confusion** `close` / `split-adjusted` / `dividend-adjusted` / `total-return index` : méthodologie et source visibles dans `series`.
+
+### D. `corporate_actions`
+
+Dividendes et splits vérifiés : `series_id`, type d'événement, date ex-dividende / date effective, montant ou ratio, devise, source et date de récupération. Ne jamais déduire arbitrairement un dividende d'une colonne `adj_close`. Éviter de recalculer un indice TR tant que les entrées et conventions ne sont pas vérifiées.
+
+### E. `sync_logs`
+
+Pour chaque exécution : source/séries, début/fin, état, nombres de lignes nouvelles/modifiées/ignorées, dernière période couverte, erreurs résumées, contrôles qualité. Logs utiles au diagnostic sans système de monitoring démesuré.
+
+### Évolution du schéma
+
+- Une version de schéma simple (ex. `PRAGMA user_version` si supporté et vérifié ou table minimale dédiée en cas de besoin). **Pas de migration lourde au lancement**.
+- Toute migration doit être **explicite et testée**, jamais déclenchée par une lecture ordinaire.
+- DuckDB sert à l'analyse ; ne pas supposer des écritures simultanées depuis plusieurs processus. Un seul processus responsable des écritures.
+
+## 4. Calendriers, fréquences et trous de données
+
+- Marchés : séries cotées uniquement sur les séances pertinentes ; week-ends et jours fériés absents normalement.
+- Macro : observation mensuelle/trimestrielle avec date/période de référence, pas de duplication quotidienne implicite.
+- Distinguer **jour non coté**, **séance manquante**, **suspension**, **absence légitime d'une valeur** et **erreur de récupération**.
+- Contrôler la continuité seulement avec un calendrier fiable pour l'actif (échange, zone, instrument) ; à défaut, rapporter une incertitude et ne pas inventer des jours ouvrés.
+- Fusionner des fréquences à la demande avec une politique explicite (`intersection`, `union`, `ffill` choisi par le client), **jamais de remplissage par défaut**.
+- Horaires/fuseaux : sessions journalières identifiées par la **date de séance locale** ; timestamps UTC avec timezone seulement pour les données intrajournalières ou les publications horodatées.
+
+## 5. Fournisseurs : extensibilité sans framework
+
+Chaque provider dans `providers/<nom>.py` :
+1. Télécharger via API/bibliothèque/format autorisé, avec paramètres clairs (séries, dates).
+2. Transformer vers un format commun **sans écrire dans DuckDB**.
+3. Remonter métadonnées, valeurs manquantes, erreurs et précision disponible des dates.
+4. Respecter quotas, pagination, retry simple à backoff (mutualisé seulement si plusieurs fournisseurs en ont vraiment besoin).
+
+**Ne pas** créer d'interface abstraite avancée ou de registre dynamique en V1. Une petite correspondance explicite `provider_name -> fetch_function` dans `sync.py` suffit pour une trentaine de modules. Regrouper les helpers uniquement en cas de duplication prouvée.
+
+Ordre de priorité suggéré : **FRED** (avec vintages ALFRED lorsque l'accès le permet), **BCE/ECB**, puis DBnomics, Eurostat, OCDE, Stooq et Yahoo via une intégration non officielle si autorisée. Développer **deux connecteurs seulement** pour valider le contrat avant d'élargir.
+
+## 6. Synchronisation et qualité
+
+- Actualisation **incrémentale et idempotente** : répétée à données identiques = pas de lignes en double.
+- Une récupération doit pouvoir échouer sans corrompre l'ensemble de la base (validation et écriture transactionnelle par lot lorsque pertinent).
+- Contrôles initiaux : types, dates triables, absence de doublons de clé logique, valeurs nulles/absentes, sauts extrêmes signalés mais pas effacés, fréquence et unité cohérentes.
+- On **signale** une anomalie ; on ne corrige ni n'interpole silencieusement des prix ou chiffres macro.
+- Valeurs zéro, négatives ou non disponibles ne signifient pas la même chose selon l'indicateur.
+- Stocker la provenance et le résultat des contrôles ; garder les réponses brutes en fichiers séparés **seulement si nécessaire** à l'audit ou à un format difficile à reconstruire.
+- Respecter secrets, quotas, ToS, licences et éventuelles interdictions de partage ou réutilisation commerciale.
+
+## 7. Indicateurs dérivés
+
+- Calculs **dans `indicators/`**, à partir de séries primaires : SMA/EMA, momentum, rendement, volatilité, spread, drawdown, etc.
+- Même API de lecture que les sources lorsque pertinent, sans créer une table par formule ni une table par fenêtre.
+- Paramètres explicites : SMA 200 **observations** plutôt que 200 jours calendaires, annualisation (252 si séances), choix des rendements simples/log, taux sans risque, conventions de fenêtres.
+- Pas de **look-ahead** : toute valeur calculée à date t utilise seulement les données pertinentes connues à t ; respecter `as_of` macro quand possible.
+- **V1 = calcul à la demande**, sans cache persistent. Un cache de résultats peut être ajouté ensuite, indexé au minimum par série(s), paramètres, version de formule et version/fraîcheur des données sources ; invalider si les sources changent.
+
+## 8. Installation, configuration et synchronisation
+
+- Package `src/` installable par `pip install -e .` en développement et ensuite via Git.
+- Par défaut, base utilisateur `~/.financial_data/financial_data.duckdb`; surcharge `FINANCIAL_DATA_HOME`. Pas de données dans le package ni sur Git.
+- Variables d'environnement pour les secrets (`FRED_API_KEY`, autres seulement lorsque nécessaires) ; `.env` facultatif et exclu de Git.
+- Interface CLI visée, développée progressivement : `financial-data init`, `financial-data sync`, `financial-data status`.
+- **Init explicite**, lecture pure sans création/migration implicite. Un seul writer ; sauvegardes cohérentes via fonctionnalité compatible DuckDB ou copie hors écriture.
+- Pas de scheduler interne en V1 : un cron, launchd ou Planificateur Windows pourra appeler la commande de sync.
+
+## 9. Critères d'acceptation métier
+
+1. Installer/importer le package depuis une autre application Python ne requiert pas le repo dans son chemin d'exécution.
+2. Initialiser et relire une base DuckDB locale fonctionne, avec un chemin de stockage configurable.
+3. Deux synchronisations identiques sont idempotentes ; un téléchargement en erreur n'altère pas les données valides.
+4. Conserver plusieurs versions d'une statistique révisée et sélectionner la version la plus récente ; une requête historique strictement PIT n'utilise pas une révision future.
+5. Une série financière n'affiche pas des cours inventés le week-end ; une absence en séance peut être signalée.
+6. Les utilisateurs distinguent prix brut, ajusté, total return et devise d'une série.
+7. Un calcul SMA simple produit le résultat attendu sur un jeu de données de test et n'utilise pas de date postérieure.
+8. Ajouter un troisième fournisseur ne nécessite pas de retoucher le schéma de stockage ni l'API publique (sauf fonctionnalité réellement nouvelle).
+9. Les lectures ne déclenchent aucune migration ni synchronisation réseau.
+10. Le code reste **très lisible** ; chaque nouveau module doit être justifié par une responsabilité concrète.
+
+## 10. Choix à valider au fil de l'implémentation
+
+- Convention exacte `as_of` (date vs timestamp) selon granularité réellement disponible par source.
+- Politique d'historisation des **corrections de prix** (vs snapshots bruts).
+- Liste exacte des séries prioritaires / identifiants alias à exposer à Portfolio Engine.
+- Conditions de licence et disponibilité réelle des endpoints pour chaque provider.
+- Stratégie de backups une fois les premiers utilisateurs multiples.
+
+**Principe de décision** : le plus petit dispositif correct et testable, sans masquer une limite de données ou de licence.
