@@ -101,7 +101,7 @@ Définir `FRED_API_KEY` dans l'environnement avant la synchronisation FRED ; une
 
 Pour découvrir des séries FRED sans télécharger leurs historiques, `fd.search_fred("inflation", limit=100, offset=0)` renvoie une page de métadonnées et le nombre total de résultats. Choisir une série et vérifier sa définition et ses droits, puis l'enregistrer avec `fd.register_series(id_local, item["title"], "fred", item["id"], item["frequency_short"], item["units"])`. `fd.search()` reste une recherche exclusivement locale. L'enregistrement ne télécharge pas l'historique ; `fd.sync()` synchronise toutes les séries enregistrées, et `fd.sync([id_local])` uniquement la sélection. Les quotas s'appliquent à chaque appel fournisseur ; aucune planification automatique n'est installée.
 
-Un catalogue embarqué, consultable sans base ni réseau, propose 497 séries identifiées au 23 novembre 2026 : BCE, Banque mondiale, BIS, Trésor américain, EIA et Cboe. Il couvre notamment PIB et croissance, consommation, emploi, production, crédit, monnaie, dette, indices boursiers, taux, pétrole, gaz, volatilité, inflation et changes. Il inclut des séries arrêtées ; `latest_observation` indique la dernière période renvoyée lors de sa constitution, pas une garantie de fraîcheur, et peut être vide. Les unités et fréquences sont celles de la source ou, si le champ unité Banque mondiale est vide, explicitées depuis le nom de l'indicateur et marquées comme non vérifiées automatiquement. Vérifier la méthodologie et les droits avant utilisation. Les séries ne sont ni enregistrées ni téléchargées automatiquement.
+Un catalogue embarqué, consultable sans base ni réseau, propose 536 séries identifiées au 23 novembre 2026 : BCE, Banque mondiale, BIS, Trésor américain, EIA, Cboe et Kenneth French. Il couvre notamment PIB et croissance, consommation, emploi, production, crédit, monnaie, dette, indices boursiers, facteurs, taux, pétrole, gaz, volatilité, inflation et changes. Il inclut des séries arrêtées ; `latest_observation` indique la dernière période renvoyée lors de sa constitution, pas une garantie de fraîcheur, et peut être vide. Les unités et fréquences sont celles de la source ou, si le champ unité Banque mondiale est vide, explicitées depuis le nom de l'indicateur et marquées comme non vérifiées automatiquement. Vérifier la méthodologie et les droits avant utilisation. Les séries ne sont ni enregistrées ni téléchargées automatiquement.
 
 ```python
 candidates = fd.search_catalog("HICP")
@@ -117,6 +117,19 @@ print(fd.get(identifier))
 Les 14 séries d'indices actions de la BCE sont des **moyennes mensuelles de clôtures**, pas des clôtures de fin de mois. Leur variante Price/Net/Total Return n'est pas attestée dans les métadonnées reçues et reste `unknown` ; elles ne permettent pas de reconstituer un rendement total. La devise est indiquée dans les métadonnées. Les droits associés à DataStream et aux indices doivent être vérifiés pour l'usage envisagé.
 
 Les 18 séries du Trésor américain couvrent les taux nominaux interpolés à maturité constante de 1 mois à 30 ans et les taux réels de 5 à 30 ans : `fd.register_catalog("UST_NOMINAL_10Y")` ou `fd.register_treasury_yield("US_REAL_10Y", "real/10Y")`, puis `fd.sync(..., full=True)`. Les archives nominales commencent en 1990 et les réelles en 2003 ; chaque maturité peut débuter plus tard ou contenir des valeurs absentes. Ces taux au pair sont des rendements annuels en pourcentage, pas des prix ni des rendements totaux obligataires. Les archives 1990–2024 sont rapprochées du flux XML annuel ; depuis 2025 les années nécessaires sont relues et, lors d'un même `sync`, partagées entre maturités.
+
+### Facteurs et portefeuilles de recherche quotidiens
+
+Les 39 séries Kenneth French couvrent les États-Unis, l'Europe et les marchés développés : marché moins sans risque, taille SMB, value HML, profitabilité RMW, investissement CMA, momentum et taux sans risque, ainsi que six portefeuilles taille / book-to-market par région. Par exemple :
+
+```python
+fd.register_catalog("FRENCH_US_HML")
+fd.register_catalog("FRENCH_EUROPE_BIG_HIBM")
+print(fd.sync(["FRENCH_US_HML", "FRENCH_EUROPE_BIG_HIBM"], full=True))
+returns = fd.get("FRENCH_US_HML")  # pourcentage par jour, pas niveau d'indice
+```
+
+HML est un écart de rendements value moins croissance ; SMB, RMW, CMA et momentum sont aussi des facteurs long-short, pas des indices investissables. `LoBM` et `HiBM` désignent des portefeuilles croissance et value, pondérés par capitalisation, dont les rendements incluent les dividendes ; ils ne sont pas des indices commerciaux MSCI. Les séries internationales sont en USD et les développés ne représentent pas l'ensemble des marchés mondiaux. Les fichiers US de trois et cinq facteurs ont des définitions SMB distinctes : le catalogue utilise la version trois facteurs pour SMB, et cinq facteurs pour RMW/CMA. L'historique US commence en 1926 pour plusieurs séries ; les séries internationales en 1990. Les fichiers complets sont rechargés puis filtrés localement ; leurs révisions ne constituent pas une base point-in-time. Aucun secteur GICS quotidien n'est encore intégré : ne pas confondre les secteurs ICB des indices BCE avec GICS.
 
 Les séries de spreads ICE BofA dans FRED sont soumises à des droits et, selon la fiche du spread high yield `BAMLH0A0HYM2`, l'historique distribué est limité à trois ans depuis avril 2026. Une clé FRED est nécessaire pour notre connecteur. Stooq renvoie ici une vérification navigateur ; les historiques ETF ajustés, dividendes et splits ne sont pas validés ni alimentés. EIA reste à tester avec une clé personnelle valide.
 

@@ -10,9 +10,9 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ny_fed, stooq, treasury_fiscal, treasury_yields, world_bank
+from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, stooq, treasury_fiscal, treasury_yields, world_bank
 
-PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
+PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 _last_request = 0.0
 
 
@@ -67,6 +67,9 @@ def register_catalog(series_id):
         return
     if item.provider == "treasury_yields":
         register_treasury_yield(item.series_id, item.provider_code)
+        return
+    if item.provider == "ken_french":
+        register_french_series(item.series_id, item.provider_code)
         return
     if item.provider in ("world_bank", "eia"):
         definition = json.loads(item.source_definition)
@@ -158,6 +161,22 @@ def register_treasury_yield(series_id, code):
         currency='USD', value_kind='constant maturity par yield', metadata={
             'yield_type': kind, 'publication_time': 'unknown',
             'source_url': 'https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics'}))
+
+
+def register_french_series(series_id, code):
+    """Register a source-reported daily factor or value-weight portfolio return."""
+    if not isinstance(series_id, str) or not series_id.strip() or not isinstance(code, str):
+        raise ValueError('Provide an identifier and French data series code')
+    filename, sep, column = code.partition('/')
+    if not sep or column not in ken_french.FILES.get(filename, ()):
+        raise ValueError('Unsupported French data file or column')
+    portfolio = 'Portfolios' in filename
+    kind = 'portfolio daily total return' if portfolio else ('risk-free daily return' if column == 'RF' else 'long-short factor daily return')
+    database.write_series(dict(series_id=series_id, name=f'Kenneth French {filename} - {column}', kind='macro',
+        provider='ken_french', provider_code=code, frequency='D', unit='percent daily return', currency='USD',
+        value_kind=kind, metadata={'source_url': 'https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html',
+        'portfolio_weighting': 'value-weighted' if portfolio else None, 'publication_time': 'unknown',
+        'revision_history': 'only corrections observed during collection', 'research_data': True}))
 
 
 def register_eurostat_series(series_id, name, dataset, dimensions):
@@ -307,7 +326,7 @@ def sync(series=None, full=False):
                 last = con.execute("SELECT max(observation_date) FROM observations WHERE series_id = ?", [series_id]).fetchone()[0]
             # A bounded overlap catches recent revisions; full=True checks older history.
             start = (last - timedelta(days=90)).isoformat() if last and not full else None
-            request = request_shared if provider in ("ny_fed", "treasury_yields") else _request
+            request = request_shared if provider in ("ny_fed", "treasury_yields", "ken_french") else _request
             data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
