@@ -10,10 +10,11 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, ssga, stooq, treasury_fiscal, treasury_yields, world_bank
+from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, pink_sheet, ssga, stooq, treasury_fiscal, treasury_yields, world_bank
 
 PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "ssga": ssga.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 PROVIDERS.update({'cnn_mirror': cnn.fetch, 'cboe_put_call': cboe.fetch_put_call})
+PROVIDERS['pink_sheet'] = pink_sheet.fetch
 _last_request = 0.0
 
 
@@ -81,6 +82,18 @@ def register_catalog(series_id):
     if item.provider == 'cboe_put_call':
         register_cboe_put_call(item.series_id, item.provider_code)
         return
+    if item.provider == 'pink_sheet':
+        database.write_series(dict(series_id=item.series_id, name=item['name'], kind='macro',
+            provider='pink_sheet', provider_code=item.provider_code, frequency='M', unit=item.unit,
+            metadata={'source_url': pink_sheet.PAGE, 'category': item.category,
+                      'period': 'monthly average', 'publication_time': 'unknown'}))
+        return
+    if item.provider == 'eurostat':
+        definition = json.loads(item.source_definition)
+        database.write_series(dict(series_id=item.series_id, name=item['name'], kind='macro',
+            provider='eurostat', provider_code=item.provider_code, frequency=item.frequency, unit=item.unit,
+            metadata={'source_definition': definition, 'publication_time': 'unknown'}))
+        return
     if item.provider in ("world_bank", "eia"):
         definition = json.loads(item.source_definition)
         source = {"world_bank": "https://data.worldbank.org/", "eia": "https://www.eia.gov/"}[item.provider]
@@ -92,7 +105,7 @@ def register_catalog(series_id):
                                    provider_code=item.provider_code, frequency=item.frequency, unit=item.unit, metadata=details))
         return
     details = {"catalog_category": item.category, "catalog_latest_observation": item.latest_observation,
-               "source_url": {"ecb": "https://data.ecb.europa.eu/", "bis": "https://data.bis.org/"}[item.provider], "publication_time": "unknown"}
+               "source_url": {"ecb": "https://data.ecb.europa.eu/", "bis": "https://data.bis.org/", "fred": "https://fred.stlouisfed.org/"}[item.provider], "publication_time": "unknown"}
     if item.source_definition:
         details.update(json.loads(item.source_definition))
     register_series(item.series_id, item['name'], item.provider, item.provider_code,
@@ -414,7 +427,7 @@ def sync(series=None, full=False):
                 last = con.execute("SELECT max(observation_date) FROM observations WHERE series_id = ?", [series_id]).fetchone()[0]
             # A bounded overlap catches recent revisions; full=True checks older history.
             start = (last - timedelta(days=90)).isoformat() if last and not full else None
-            request = request_shared if provider in ("ny_fed", "treasury_yields", "ken_french", "cboe_put_call") else _request
+            request = request_shared if provider in ("ny_fed", "treasury_yields", "ken_french", "cboe_put_call", "pink_sheet") else _request
             data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")

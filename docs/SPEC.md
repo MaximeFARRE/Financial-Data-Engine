@@ -44,6 +44,7 @@ fd.status()
 - Les fichiers quotidiens Kenneth French fournissent des rendements en pourcentage, non des niveaux d'indices : facteurs long-short et portefeuilles pondérés par capitalisation sont identifiés séparément. Les données courantes ne constituent pas un historique point-in-time.
 - Les NAV quotidiennes State Street sont stockées dans le champ `close` avec le type `fund NAV` et la convention `unadjusted NAV`. Elles ne sont ni des cours négociés ni des rendements totaux ; les NAV nulles ou absentes ne sont pas écrites et sont comptées dans le journal qualité.
 - CNN Fear & Greed est fourni par un miroir tiers dont la provenance change en 2021 ; les ratios put/call Cboe concernent les volumes. Les archives Cboe sont figées en 2019 et les jours ultérieurs doivent être collectés ou demandés explicitement ; aucun historique point-in-time n'est supposé.
+- Le catalogue inclut courbes BCE, taux et volumes de crédit, macro Eurostat, spreads FRED et prix mensuels de matières premières de la Banque mondiale. Les spreads FRED restent à vérifier avec une clé ; le connecteur Pink Sheet refuse une colonne signalée incohérente par le classeur source.
 
 ## 3. Stockage — 5 tables initiales (DuckDB)
 
