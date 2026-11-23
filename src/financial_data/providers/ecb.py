@@ -6,6 +6,20 @@ import re
 from urllib.parse import quote, urlencode
 
 
+def discover(dataset, key, request):
+    """Return source metadata and the latest observation for matching series."""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", dataset) or not re.fullmatch(r"[A-Za-z0-9_.+]+", key):
+        raise ValueError("Provide an ECB dataset and a dimension key")
+    url = f"https://data-api.ecb.europa.eu/service/data/{quote(dataset)}/{quote(key, safe='.+')}?" + urlencode({"format": "csvdata", "lastNObservations": 1})
+    rows = list(csv.DictReader(StringIO(request(url).decode("utf-8-sig"))))
+    if not rows or not {"KEY", "FREQ", "UNIT", "TITLE_COMPL", "TIME_PERIOD"}.issubset(rows[0]):
+        raise ValueError("ECB returned no series or invalid metadata")
+    if any(not row["KEY"].startswith(dataset + ".") for row in rows):
+        raise ValueError("ECB returned a different dataset")
+    return [{"provider_code": row["KEY"].replace(".", "/", 1), "name": row["TITLE_COMPL"],
+             "frequency": row["FREQ"], "unit": row["UNIT"], "latest_observation": row["TIME_PERIOD"]} for row in rows]
+
+
 def _date(period):
     # A period label maps to its first calendar day, not a publication date.
     if re.fullmatch(r"\d{4}", period):

@@ -2,7 +2,7 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : phase 4 en cours.** Lectures locales, synchronisation macro FRED/BCE/DBnomics, clichés historiques FRED à date exacte, cours Alpha Vantage et Stooq, indices Cboe et indicateurs simples. Les intégrations réseau FRED et Alpha Vantage restent à vérifier avec une clé personnelle.
+> **État : phase 4 en cours.** Lectures locales, synchronisation macro FRED/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE, connecteur EIA à confirmer avec une clé personnelle, clichés historiques FRED à date exacte, cours Alpha Vantage et Stooq, indices Cboe et indicateurs simples. Les intégrations réseau FRED et Alpha Vantage restent également à vérifier avec une clé personnelle.
 
 ## Objectifs
 - Centraliser des **séries macro** (inflation, taux, emploi, crédit, etc.) et des **marchés** (indices, ETF, actions, obligations, changes, matières premières, etc.).
@@ -99,6 +99,33 @@ print(fd.status())
 
 Définir `FRED_API_KEY` dans l'environnement avant la synchronisation FRED ; une clé est requise par FRED. Les valeurs de fréquence et unité sont les codes et libellés exacts renvoyés par chaque source ; une différence bloque la synchronisation. Pour la BCE, le code prend la forme `DATASET/cle.complete`, sans joker. Les dates mensuelles, trimestrielles et annuelles BCE sont représentées par le premier jour de la période, et non par une date de publication. Le multiplicateur d'unité BCE est appliqué aux valeurs. Les formats de période non reconnus sont refusés. Le statut source BCE est conservé en base.
 
+Pour découvrir des séries FRED sans télécharger leurs historiques, `fd.search_fred("inflation", limit=100, offset=0)` renvoie une page de métadonnées et le nombre total de résultats. Choisir une série et vérifier sa définition et ses droits, puis l'enregistrer avec `fd.register_series(id_local, item["title"], "fred", item["id"], item["frequency_short"], item["units"])`. `fd.search()` reste une recherche exclusivement locale. L'enregistrement ne télécharge pas l'historique ; `fd.sync()` synchronise toutes les séries enregistrées, et `fd.sync([id_local])` uniquement la sélection. Les quotas s'appliquent à chaque appel fournisseur ; aucune planification automatique n'est installée.
+
+Un catalogue embarqué, consultable sans base ni réseau, propose 465 séries identifiées au 23 novembre 2026 : BCE, Banque mondiale, BIS, EIA et Cboe. Il couvre notamment PIB et croissance, consommation, emploi, production, crédit, monnaie, dette, capitalisation boursière, taux, pétrole, gaz, volatilité, inflation et changes. Il inclut des séries arrêtées ; `latest_observation` indique la dernière période renvoyée lors de sa constitution, pas une garantie de fraîcheur. Les unités et fréquences sont celles de la source ou, si le champ unité Banque mondiale est vide, explicitées depuis le nom de l'indicateur et marquées comme non vérifiées automatiquement. Vérifier la méthodologie et les droits avant utilisation. Les séries ne sont ni enregistrées ni téléchargées automatiquement.
+
+```python
+candidates = fd.search_catalog("HICP")
+identifier = candidates.iloc[0]["series_id"]
+fd.register_catalog(identifier)  # sélection locale, sans téléchargement
+print(fd.metadata(identifier))
+print(fd.sync(identifier, full=True))  # contrôler le statut retourné
+print(fd.get(identifier))
+```
+
+`search_catalog` cherche dans le catalogue livré, `search` dans la liste enregistrée ; `get` retourne seulement les observations effectivement synchronisées. Pour ajouter d'autres séries BCE ou BIS, utiliser `register_series` avec les métadonnées vérifiées à la source. Les actions individuelles, ETF et spreads IG/HY ne sont pas encore couverts par ce catalogue.
+
+`fd.search_ecb("EXR", "D..EUR.SP00.A")` interroge la BCE pour découvrir les séries correspondant à une clé SDMX, avec une seule observation récente par série. La clé peut contenir des dimensions vides ; préciser des filtres suffisamment ciblés pour éviter une réponse volumineuse. Le résultat fournit les codes complets, les unités et les fréquences à utiliser avec `register_series`. Cette opération est distante et ne modifie pas la base.
+
+`fd.search_dbnomics("IMF", "CPI", query="", limit=100, offset=0)` parcourt un jeu de données DBnomics sans télécharger ses observations. Chaque résultat contient les trois éléments `provider_code`, `dataset_code` et `series_code` à joindre par `/` pour `register_dbnomics_series`. Les unités doivent encore être vérifiées auprès de la source : elles ne sont pas déduites de la recherche.
+
+La BIS utilise des clés de série complètes et des codes d'unité SDMX : par exemple `fd.register_catalog("BIS_POLICY_US")`, puis `fd.sync("BIS_POLICY_US", full=True)`. Le code d'unité `368` désigne ici des pourcentages annuels. Les multiplicateurs sont appliqués ; seuls les formats de date quotidiens, mensuels, trimestriels et annuels reconnus sont acceptés.
+
+Pour l'énergie, définir `EIA_API_KEY`, puis sélectionner par exemple `fd.register_catalog("EIA_PET_RWTC_D")`. Le connecteur utilise l'endpoint API v2 `seriesid` pour les identifiants compatibles dont les observations comportent les champs `value` et `units`. Les définitions, fréquences et unités sont contrôlées, et les pages sont parcourues. L'endpoint ignore le début demandé : l'historique est donc téléchargé entièrement puis filtré localement à chaque actualisation. Les quotas s'appliquent ; un accès avec une clé personnelle reste à vérifier.
+
+Pour l'INSEE, `fd.insee_dimensions("DS_IPC_IND_CAT")` expose les dimensions et mesures du jeu. `fd.register_insee_series(id, nom, dataset, mesure, dimensions)` exige toutes les dimensions hors temps pour identifier une seule série ; le multiplicateur d'unité et les statuts transmis par la source sont conservés. Melodi est limité à 30 requêtes par minute sans identification ; les appels INSEE de ce processus sont espacés d'au moins 2,1 secondes. Le téléchargement porte sur l'historique complet puis filtre localement.
+
+BIS, EIA et INSEE diffusent les données courantes : seules les corrections constatées lors de collectes sont historisées. Aucune disponibilité historique `as_of` n'est déduite de la date d'observation.
+
 La commande `financial-data init` crée la base, `financial-data sync EURUSD US_CPI` actualise des séries déjà enregistrées et `financial-data status` affiche l'historique ; `financial-data sync --full EURUSD` relit tout l'historique. En Python, utiliser `fd.sync(["EURUSD"], full=True)`. Chaque série est traitée indépendamment : une erreur est renvoyée et journalisée sans annuler les séries réussies. Vérifier le statut de chaque résultat. Les requêtes sont espacées et les erreurs temporaires retentées de façon bornée.
 
 La synchronisation reprend 90 jours avant la dernière période enregistrée : elle détecte les corrections récentes seulement dans cette fenêtre. Utiliser régulièrement `full=True` pour comparer également les observations anciennes ; les corrections intermédiaires entre deux collectes restent inconnues. Les contrôles vérifient les dates, doublons, valeurs finies, fréquence et unité et comptent les valeurs absentes ; la continuité de calendrier et les sauts extrêmes ne sont pas vérifiés. Les conditions d’utilisation et droits des fournisseurs restent à vérifier pour chaque série ; voir les [conditions de l’API FRED](https://fred.stlouisfed.org/docs/api/terms_of_use.html) et la [documentation API de la BCE](https://data.ecb.europa.eu/help/api/data-examples). Les contrôles ne détectent pas tous les changements de méthodologie ou de désaisonnalisation : vérifier les métadonnées de la source. L’espacement des requêtes est local au processus ; les autres applications utilisant la même clé doivent partager le quota.
@@ -115,6 +142,60 @@ print(fd.get("CBOE_VIX"))
 Stooq fournit des séries quotidiennes OHLCV. Utiliser le symbole source complet et vérifier la devise. La convention d'ajustement n'a pas été confirmée : elle est enregistrée comme `unknown`, et ne doit pas être interprétée comme un rendement total ou un prix nécessairement brut. Les volumes absents restent manquants. Si Stooq renvoie une page de vérification ou une réponse invalide, la synchronisation échoue et conserve les données existantes. Dans notre environnement, l'accès réel renvoie actuellement une vérification navigateur ; seul le format est testé hors ligne.
 
 Les indices `VIX`, `VIX3M`, `VIX9D` et `VVIX` de Cboe sont stockés en points d'indice, sans devise, sous forme de clôtures quotidiennes. Les autres colonnes OHLCV restent vides ; aucune heure de publication n'est déduite du jour. Une synchronisation ordinaire compare les 90 derniers jours, `full=True` compare tout l'historique. Pour Cboe, le fichier complet est téléchargé puis filtré localement. `as_of` ne s'applique pas à ces séries de marché. Le niveau d'un indice de volatilité n'est pas un prix d'actif négociable.
+
+### Changes BCE via Frankfurter
+
+```python
+fd.register_frankfurter_ecb_rate("FRANKFURTER_ECB_EURUSD_D", "USD")
+print(fd.sync("FRANKFURTER_ECB_EURUSD_D", full=True))
+print(fd.get("FRANKFURTER_ECB_EURUSD_D"))
+```
+
+Le connecteur [Frankfurter v2](https://frankfurter.dev/) demande explicitement la source BCE et une cotation dont l'euro est la devise de base. Une valeur EUR/USD représente des **USD pour un EUR**. La source BCE et l'intermédiaire Frankfurter sont identifiés dans les métadonnées ; leurs séries restent distinctes de celles obtenues directement auprès de la BCE. Ce sont des taux de référence, pas des cours exécutables en continu.
+
+La réponse peut inclure une observation antérieure au début demandé : elle est écartée. Aucun jour non publié n'est créé. La synchronisation ordinaire compare les 90 derniers jours et `full=True` l'historique depuis 1999 ; seules les révisions constatées sont conservées. `as_of` n'est pas disponible. La couverture, la fraîcheur et les conditions applicables varient selon les devises et la source ; une réponse vide ou mal formée est signalée.
+
+### Taux de référence de la Fed de New York
+
+```python
+fd.register_ny_fed_rate("NYFED_SOFR", "SOFR")
+fd.register_ny_fed_rate("NYFED_EFFR", "EFFR")
+print(fd.sync(["NYFED_SOFR", "NYFED_EFFR"], full=True))
+print(fd.get("NYFED_SOFR"))
+```
+
+L'[API Markets de la Fed de New York](https://markets.newyorkfed.org/static/docs/markets-api.html) est publique, sans clé. Les taux quotidiens pris en charge sont SOFR, EFFR, OBFR, TGCR et BGCR ; ils sont exprimés en pourcentage annuel, en USD. Pour chaque taux, les codes `<TAUX>.percentPercentile1`, `.percentPercentile25`, `.percentPercentile75`, `.percentPercentile99` et `.volumeInBillions` permettent de stocker les percentiles et le volume (milliards USD) lorsqu'ils sont publiés. Pour EFFR, les champs `targetRateFrom`, `targetRateTo`, `intraDayLow`, `intraDayHigh` et `stdDeviation` sont également accessibles avec le préfixe `EFFR.`. Les codes `SOFRAI.average30day`, `SOFRAI.average90day`, `SOFRAI.average180day` et `SOFRAI.index` donnent les moyennes composées et l'indice SOFR de la source ; l'indice est sans devise et n'est pas un taux en pourcentage. Les champs absents d'une réponse ne sont pas inventés. Plusieurs séries demandées dans un seul appel `sync` réutilisent la même réponse réseau lorsque leur URL est identique ; cette réutilisation ne dure que pendant l'appel. La date stockée est la **date d'effet**, distincte de la date de publication ; aucune heure de publication n'est inventée. Les indicateurs de révision et notes fournis par la source sont conservés dans le statut de l'observation. Les taux peuvent être révisés après leur publication : consulter les [informations méthodologiques](https://www.newyorkfed.org/markets/reference-rates/additional-information-about-reference-rates) et les [conditions de la Fed de New York](https://www.newyorkfed.org/privacy/termsofuse.html).
+
+La synchronisation ordinaire compare les 90 derniers jours ; `full=True` recharge l'historique disponible. Seules les corrections observées depuis la collecte sont conservées, et `as_of` n'est pas disponible pour cette source. Les dates sans taux fourni ne sont pas remplies.
+
+### Eurostat
+
+```python
+dimensions = {"freq": "M", "s_adj": "SA", "age": "TOTAL", "unit": "PC_ACT", "sex": "T", "geo": "FR"}
+fd.register_eurostat_series("EUROSTAT_FR_UNEMPLOYMENT_M", "Chômage français", "une_rt_m", dimensions)
+print(fd.sync("EUROSTAT_FR_UNEMPLOYMENT_M", full=True))
+print(fd.get("EUROSTAT_FR_UNEMPLOYMENT_M"))
+```
+
+La [Statistics API d'Eurostat](https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-getting-started/api) est publique et sans clé. Toutes les dimensions hors temps doivent être précisées et ne sélectionner qu'une seule série. Les unités sont reprises depuis la source ; toute modification de la définition ou du libellé de l'unité bloque la synchronisation. Les valeurs et statuts JSON-stat sont conservés, y compris les valeurs absentes. Les périodes annuelles, trimestrielles et mensuelles sont représentées par leur premier jour civil, sans inventer de publication. Les autres formats sont refusés.
+
+L'API retourne les données révisées courantes : seules les corrections observées lors de nos collectes sont historisées ; `as_of` n'est pas disponible. Le téléchargement porte sur la série complète ; la synchronisation ordinaire ne compare que les 90 derniers jours. Utiliser `full=True` pour examiner aussi les corrections plus anciennes. Le code et les dimensions doivent être choisis dans le catalogue Eurostat ; les agrégats changent avec leur périmètre géographique.
+
+### Banque mondiale et dette du Trésor américain
+
+```python
+fd.register_world_bank_series("GDP_FR_WDI", "PIB français, dollars courants",
+                              "FRA/NY.GDP.MKTP.CD", "current USD")
+fd.register_treasury_debt_series("US_DEBT_TREASURY", "tot_pub_debt_out_amt")
+print(fd.sync(["GDP_FR_WDI", "US_DEBT_TREASURY"], full=True))
+print(fd.get("GDP_FR_WDI"))
+```
+
+L'API Indicators de la Banque mondiale est publique et ne nécessite pas de clé. L'identifiant associe un pays ISO3 et un indicateur. Les séries **annuelles** sont représentées au 1er janvier de l'année de référence ; aucune date de publication n'est supposée. L'unité est vérifiée par l'appelant lorsque la source ne la précise pas dans son champ `unit`, et les métadonnées de l'indicateur sont enregistrées. Certaines séries proviennent de tiers et peuvent avoir des conditions distinctes ; consulter les [conditions de la Banque mondiale](https://www.worldbank.org/ext/en/legal/terms-conditions/datasets). Les données sont chargées page par page et une réponse incomplète est rejetée.
+
+Le connecteur [Treasury Fiscal Data](https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/) utilise l'API publique sans clé. Il accepte les champs `tot_pub_debt_out_amt` (dette publique totale), `debt_held_public_amt` et `intragov_hold_amt`, en dollars US. La fréquence est indiquée `irregular` car l'historique alterne données annuelles, mensuelles et quotidiennes ; `record_date` reste la date déclarée par la source et aucune heure de publication n'est ajoutée. Ces séries ne sont pas des taux de marché.
+
+Pour ces deux sources, la lecture courante sélectionne la dernière valeur collectée. `as_of` n'est pas disponible ; seules les corrections constatées depuis la collecte sont conservées. La synchronisation standard compare les 90 derniers jours ; `full=True` permet aussi de détecter les corrections plus anciennes. Pour la Banque mondiale, tout l'historique est téléchargé puis filtré localement. La disponibilité réseau peut varier ; une erreur ne remplace pas les valeurs déjà stockées.
 
 ### Séries macro DBnomics
 

@@ -1,51 +1,84 @@
 """Explicit per-series synchronization with bounded retries and transactional writes."""
 
 from datetime import datetime, timedelta, timezone
+import json
 import time
 import os
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+import requests
 
 import pandas as pd
 
 from . import database, validate
-from .api import metadata
-from .providers import alpha_vantage, cboe, dbnomics, ecb, fred, stooq
+from .api import metadata, search_catalog
+from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ny_fed, stooq, treasury_fiscal, world_bank
 
-PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch}
+PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 _last_request = 0.0
 
 
 def _request(url):
     global _last_request
     for attempt in range(3):
+        interval = 2.1 if url.startswith("https://api.insee.fr/") else 0.55
+        time.sleep(max(0, interval - (time.monotonic() - _last_request)))
+        _last_request = time.monotonic()
         try:
-            time.sleep(max(0, 0.55 - (time.monotonic() - _last_request)))
-            _last_request = time.monotonic()
-            with urlopen(Request(url, headers={"User-Agent": "financial-data-engine/0.0.1"}), timeout=30) as response:
-                return response.read()
-        except HTTPError as exc:
-            if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
-                raise RuntimeError(f"Provider HTTP error {exc.code}") from None
-            delay = exc.headers.get("Retry-After", "")
-            if delay.isdigit() and int(delay) > 60:
-                raise RuntimeError("Provider requested a retry after more than 60 seconds") from None
-            delay = int(delay) if delay.isdigit() else 2 ** attempt
-        except (URLError, TimeoutError, OSError):
-            if attempt == 2:
-                raise RuntimeError("Provider connection failed") from None
-            delay = 2 ** attempt
-        time.sleep(delay)
+            response = requests.get(url, headers={"User-Agent": "financial-data-engine/0.0.1"}, timeout=30)
+        except requests.RequestException:
+            raise RuntimeError("Provider connection failed") from None
+        if 200 <= response.status_code < 300:
+            return response.content
+        if response.status_code not in (429, 503) or attempt == 2:
+            raise RuntimeError(f"Provider HTTP error {response.status_code}") from None
+        delay = response.headers.get("Retry-After", "")
+        if delay and not delay.isdigit():
+            from email.utils import parsedate_to_datetime
+            try:
+                retry_at = parsedate_to_datetime(delay)
+                delay = str(max(0, int((retry_at - datetime.now(timezone.utc)).total_seconds()) + 1))
+            except (TypeError, ValueError, OverflowError):
+                raise RuntimeError("Invalid provider Retry-After") from None
+        if delay.isdigit() and int(delay) > 60:
+            raise RuntimeError("Provider requested a retry after more than 60 seconds")
+        time.sleep(int(delay) if delay.isdigit() else 2 ** attempt)
 
 
 def register_series(series_id, name, provider, provider_code, frequency, unit, metadata=None):
     """Register an explicitly defined macro series before synchronization."""
-    if provider not in ("fred", "ecb"):
-        raise ValueError("Macro providers: fred, ecb")
+    if provider not in ("fred", "ecb", "bis"):
+        raise ValueError("Macro providers: fred, ecb, bis")
     if not all(isinstance(x, str) and x.strip() for x in (series_id, name, provider_code, frequency, unit)):
         raise ValueError("Series id, name, provider code, frequency and unit are required")
     database.write_series(dict(series_id=series_id, name=name, kind="macro", provider=provider,
                                provider_code=provider_code, frequency=frequency, unit=unit, metadata=metadata))
+
+
+def register_catalog(series_id):
+    """Select one bundled catalog series for subsequent synchronization."""
+    if not isinstance(series_id, str) or not series_id:
+        raise ValueError("A catalog series identifier is required")
+    matches = search_catalog()
+    matches = matches[matches["series_id"] == series_id]
+    if len(matches) != 1:
+        raise KeyError(f"Unknown catalog series: {series_id}")
+    item = matches.iloc[0]
+    if item.provider == "cboe":
+        register_cboe_series(item.series_id, item.provider_code)
+        return
+    if item.provider in ("world_bank", "eia"):
+        definition = json.loads(item.source_definition)
+        source = {"world_bank": "https://data.worldbank.org/", "eia": "https://www.eia.gov/"}[item.provider]
+        details = {"source_definition": definition, "source_url": source, "catalog_category": item.category,
+                   "catalog_latest_observation": item.latest_observation, "publication_time": "unknown"}
+        if item.provider == "world_bank":
+            details["unit_verification"] = "caller" if not definition["source_unit"] else "source"
+        database.write_series(dict(series_id=item.series_id, name=item['name'], kind="macro", provider=item.provider,
+                                   provider_code=item.provider_code, frequency=item.frequency, unit=item.unit, metadata=details))
+        return
+    register_series(item.series_id, item['name'], item.provider, item.provider_code,
+                    item.frequency, item.unit,
+                    metadata={"catalog_category": item.category, "catalog_latest_observation": item.latest_observation,
+                              "source_url": {"ecb": "https://data.ecb.europa.eu/", "bis": "https://data.bis.org/"}[item.provider], "publication_time": "unknown"})
 
 
 
@@ -60,6 +93,92 @@ def register_dbnomics_series(series_id, name, provider_code, unit):
         provider_code=provider_code, frequency=data["frequency"], unit=unit,
         metadata={"source_definition": data["definition"], "unit_verification": "caller"}))
 
+
+def register_eia_series(series_id, name, provider_code):
+    """Register an EIA series after checking its source definition and unit."""
+    if not all(isinstance(x, str) and x.strip() for x in (series_id, name, provider_code)):
+        raise ValueError("Series id, name and provider code are required")
+    data = eia.fetch(provider_code, None, _request)
+    validate.observations(data["observations"])
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="eia",
+        provider_code=provider_code, frequency=data["frequency"], unit=data["unit"],
+        metadata={"source_definition": data["definition"], "publication_time": "unknown"}))
+
+
+def register_insee_series(series_id, name, dataset, measure, dimensions):
+    """Register an INSEE Melodi series with all non-time dimensions specified."""
+    from urllib.parse import urlencode
+    if not all(isinstance(x, str) and x.strip() for x in (series_id, name, dataset, measure)) or not isinstance(dimensions, dict):
+        raise ValueError("Provide an identifier, dataset, measure and dimension mapping")
+    code = dataset + "/" + measure + "?" + urlencode(sorted(dimensions.items()))
+    data = insee.fetch(code, None, _request)
+    validate.observations(data["observations"])
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="insee",
+        provider_code=code, frequency=data["frequency"], unit=data["unit"],
+        metadata={"source_definition": data["definition"], "publication_time": "unknown"}))
+
+
+
+def register_world_bank_series(series_id, name, provider_code, unit):
+    """Register a country/indicator with an explicit unit and checked definition."""
+    if not all(isinstance(x, str) and x.strip() for x in (series_id, name, provider_code, unit)):
+        raise ValueError("Series id, name, code and verified unit are required")
+    data = world_bank.fetch(provider_code, None, _request)
+    validate.observations(data["observations"])
+    source_unit = data["definition"]["source_unit"]
+    if source_unit and source_unit != unit:
+        raise ValueError("World Bank unit differs from registered unit")
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="world_bank",
+        provider_code=provider_code, frequency="A", unit=unit,
+        metadata={"source_definition": data["definition"], "unit_verification": "source" if source_unit else "caller"}))
+
+
+def register_treasury_debt_series(series_id, field):
+    """Register a Debt to the Penny field in USD."""
+    if not isinstance(series_id, str) or not series_id.strip() or field not in treasury_fiscal.FIELDS:
+        raise ValueError("Provide an identifier and supported Treasury debt field")
+    database.write_series(dict(series_id=series_id, name=f"US Treasury debt: {field}", kind="macro",
+        provider="treasury_fiscal", provider_code=field, frequency="irregular", unit="USD", currency="USD",
+        value_kind="debt outstanding", metadata={"source": "Debt to the Penny", "publication_time": "unknown"}))
+
+
+def register_eurostat_series(series_id, name, dataset, dimensions):
+    """Register one explicitly filtered Eurostat series and its source definition."""
+    from urllib.parse import urlencode
+    if not all(isinstance(x, str) and x.strip() for x in (series_id, name, dataset)):
+        raise ValueError("Series id, name and dataset are required")
+    if not isinstance(dimensions, dict) or not dimensions or any(not isinstance(k, str) or not isinstance(v, str) for k, v in dimensions.items()):
+        raise ValueError("Eurostat dimensions must map names to single codes")
+    code = dataset + "?" + urlencode(sorted(dimensions.items()))
+    data = eurostat.fetch(code, None, _request)
+    validate.observations(data["observations"])
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="eurostat",
+        provider_code=code, frequency=data["frequency"], unit=data["unit"],
+        metadata={"source_definition": data["definition"], "publication_time": "unknown"}))
+
+
+def register_ny_fed_rate(series_id, rate):
+    """Register an explicit NY Fed rate, percentile, volume or SOFR index field."""
+    if not isinstance(series_id, str) or not series_id.strip() or not isinstance(rate, str):
+        raise ValueError("Provide a series identifier and a supported field")
+    _, field, unit, kind = ny_fed.definition(rate)
+    if field == "percentRate":
+        kind = "overnight reference rate"
+    database.write_series(dict(series_id=series_id, name=f"New York Fed {rate}", kind="macro", provider="ny_fed",
+        provider_code=rate, frequency="D", unit=unit, currency=None if field == "index" else "USD", value_kind=kind,
+        metadata={"date_type": "effective_date", "publication_time": "unknown", "source_url": "https://www.newyorkfed.org/markets/reference-rates", "terms_url": "https://www.newyorkfed.org/privacy/termsofuse.html"}))
+
+
+def register_frankfurter_ecb_rate(series_id, quote):
+    """Register one ECB EUR reference exchange rate via Frankfurter."""
+    import re
+    if not isinstance(series_id, str) or not series_id.strip() or not isinstance(quote, str) or not re.fullmatch(r"[A-Z]{3}", quote) or quote == "EUR":
+        raise ValueError("Provide an identifier and a three-letter non-EUR quote currency")
+    database.write_series(dict(series_id=series_id, name=f"ECB EUR/{quote} via Frankfurter", kind="macro",
+        provider="frankfurter", provider_code=f"ECB/EUR/{quote}", frequency="D", unit=f"{quote} per EUR",
+        currency=quote, value_kind="reference exchange rate",
+        metadata={"source": "ECB", "intermediary": "Frankfurter", "base_currency": "EUR", "publication_time": "unknown",
+                  "source_url": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"}))
 
 def register_price_series(series_id, name, provider_code, currency, metadata=None):
     """Register a raw daily Alpha Vantage equity series with caller-verified currency."""
@@ -88,14 +207,54 @@ def register_cboe_series(series_id, provider_code):
         provider_code=provider_code, frequency="D", unit="index points", value_kind="implied volatility index",
         adjustment="not applicable", metadata={"fields": "daily closing level", "publication_time": "unknown"}))
 
-def sync(series, full=False):
+def search_fred(query, limit=100, offset=0):
+    """Search FRED's remote catalog; results are not registered automatically."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("A search query is required")
+    if type(limit) is not int or not 1 <= limit <= 1000 or type(offset) is not int or offset < 0:
+        raise ValueError("FRED limit must be 1..1000 and offset non-negative")
+    return fred.search(query, limit, offset, _request)
+
+
+def search_ecb(dataset, key):
+    """Discover ECB series matching an explicit SDMX dimension key."""
+    if not isinstance(dataset, str) or not isinstance(key, str):
+        raise ValueError("Provide an ECB dataset and a dimension key")
+    return ecb.discover(dataset, key, _request)
+
+
+def search_dbnomics(provider, dataset, query="", limit=100, offset=0):
+    """Browse a DBnomics dataset without downloading observations."""
+    if not all(isinstance(x, str) for x in (provider, dataset, query)):
+        raise ValueError("Provider, dataset and query must be strings")
+    if type(limit) is not int or not 1 <= limit <= 1000 or type(offset) is not int or offset < 0:
+        raise ValueError("Limit must be 1..1000 and offset non-negative")
+    return dbnomics.discover(provider, dataset, query, limit, offset, _request)
+
+
+def insee_dimensions(dataset):
+    """Discover dimensions, measures and codes for an INSEE Melodi dataset."""
+    return insee.dimensions(dataset, _request)
+
+
+def sync(series=None, full=False):
     """Sync each registered series independently; return one result per series."""
+    if series is None:
+        with database.connect() as con:
+            series = [row[0] for row in con.execute("SELECT series_id FROM series ORDER BY series_id").fetchall()]
+        if not series:
+            return []
     if isinstance(series, str):
         series = [series]
     series = list(series)
     if not series or any(not isinstance(item, str) or not item for item in series) or len(set(series)) != len(series):
         raise ValueError("Provide a non-empty list of distinct series identifiers")
     results = []
+    ny_fed_responses = {}
+    def request_ny_fed(url):
+        if url not in ny_fed_responses:
+            ny_fed_responses[url] = _request(url)
+        return ny_fed_responses[url]
     for series_id in series:
         started = datetime.now(timezone.utc)
         provider = None
@@ -130,16 +289,20 @@ def sync(series, full=False):
                 last = con.execute("SELECT max(observation_date) FROM observations WHERE series_id = ?", [series_id]).fetchone()[0]
             # A bounded overlap catches recent revisions; full=True checks older history.
             start = (last - timedelta(days=90)).isoformat() if last and not full else None
-            data = PROVIDERS[provider](info["provider_code"], start, _request)
+            request = request_ny_fed if provider == "ny_fed" else _request
+            data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
-            if provider == "dbnomics":
+            if provider in ("dbnomics", "world_bank", "eurostat"):
                 if data["definition"] != (info["metadata"] or {}).get("source_definition"):
-                    raise ValueError("DBnomics series definition changed; review before syncing")
+                    raise ValueError(f"{provider} series definition changed; review before syncing")
+            elif provider in ("eia", "insee"):
+                if data["definition"] != (info["metadata"] or {}).get("source_definition") or data["unit"] != info["unit"]:
+                    raise ValueError(f"{provider} series definition or unit changed; review before syncing")
             elif data["unit"] != info["unit"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
             quality = validate.observations(data["observations"])
-            if provider == "dbnomics":
+            if provider in ("dbnomics", "world_bank") and (info["metadata"] or {}).get("unit_verification") == "caller":
                 quality["unit"] = "provided by caller; not independently verified"
             fetched = datetime.now(timezone.utc)
             records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in data["observations"]]
@@ -151,7 +314,7 @@ def sync(series, full=False):
         except Exception as exc:
             # Avoid persisting exception details which may contain provider URLs or secrets.
             error = str(exc) if isinstance(exc, (ValueError, KeyError, RuntimeError)) else f"{type(exc).__name__} during sync"
-            for variable in ("FRED_API_KEY", "ALPHA_VANTAGE_API_KEY"):
+            for variable in ("FRED_API_KEY", "ALPHA_VANTAGE_API_KEY", "EIA_API_KEY"):
                 key = os.environ.get(variable)
                 if key:
                     error = error.replace(key, "[redacted]")

@@ -5,6 +5,19 @@ import os
 from urllib.parse import urlencode
 
 
+def search(query, limit, offset, request):
+    """Return one page of FRED catalog metadata without downloading observations."""
+    key = os.environ.get("FRED_API_KEY")
+    if not key:
+        raise ValueError("FRED_API_KEY is required")
+    params = {"search_text": query, "api_key": key, "file_type": "json",
+              "limit": limit, "offset": offset}
+    data = json.loads(request("https://api.stlouisfed.org/fred/series/search?" + urlencode(params)))
+    if not isinstance(data.get("seriess"), list) or "count" not in data:
+        raise ValueError("Invalid FRED search response")
+    return {"count": int(data["count"]), "offset": offset, "series": data["seriess"]}
+
+
 def fetch(code, start, request):
     key = os.environ.get("FRED_API_KEY")
     if not key:

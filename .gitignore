@@ -20,6 +20,7 @@ dist/
 *.duckdb.wal
 *.parquet
 *.csv
+!src/financial_data/catalog.csv
 *.sqlite
 *.db
 *.db-wal

@@ -1,11 +1,11 @@
 """Local financial data storage and read-only access."""
 
-from .api import get, get_prices, metadata, search
+from .api import get, get_prices, metadata, search, search_catalog
 from .database import init, migrate
 from .indicators.risk import drawdown, volatility
 from .indicators.trend import momentum, sma, spread, zscore
-from .sync import register_cboe_series, register_dbnomics_series, register_price_series, register_series, register_stooq_series, status, sync, sync_vintage
+from .sync import insee_dimensions, register_catalog, register_cboe_series, register_dbnomics_series, register_eia_series, register_eurostat_series, register_frankfurter_ecb_rate, register_insee_series, register_ny_fed_rate, register_price_series, register_series, register_stooq_series, register_treasury_debt_series, register_world_bank_series, search_dbnomics, search_ecb, search_fred, status, sync, sync_vintage
 
 __version__ = "0.0.1"
-__all__ = ["init", "migrate", "get", "get_prices", "metadata", "search", "register_series",
-           "register_price_series", "register_dbnomics_series", "register_cboe_series", "register_stooq_series", "status", "sync", "sync_vintage", "sma", "momentum", "volatility", "spread", "drawdown", "zscore"]
+__all__ = ["init", "migrate", "get", "get_prices", "metadata", "search", "search_catalog", "search_dbnomics", "search_ecb", "search_fred", "insee_dimensions", "register_catalog", "register_eia_series", "register_insee_series", "register_series",
+           "register_price_series", "register_dbnomics_series", "register_cboe_series", "register_stooq_series", "register_eurostat_series", "register_frankfurter_ecb_rate", "register_ny_fed_rate", "register_world_bank_series", "register_treasury_debt_series", "status", "sync", "sync_vintage", "sma", "momentum", "volatility", "spread", "drawdown", "zscore"]

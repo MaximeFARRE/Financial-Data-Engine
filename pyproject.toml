@@ -14,6 +14,7 @@ dependencies = [
   "duckdb>=1.2",
   "pandas>=2.1",
   "pytz",  # DuckDB reads TIMESTAMPTZ values through pytz
+  "requests>=2.31",
 ]
 
 [project.scripts]
@@ -24,6 +25,9 @@ dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+financial_data = ["catalog.csv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

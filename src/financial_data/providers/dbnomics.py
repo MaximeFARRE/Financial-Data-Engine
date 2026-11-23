@@ -2,10 +2,27 @@
 
 import json
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 
 _FREQUENCIES = {"daily": "D", "monthly": "M", "quarterly": "Q", "annual": "A"}
+
+
+def discover(provider, dataset, query, limit, offset, request):
+    if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", value) for value in (provider, dataset)):
+        raise ValueError("Invalid DBnomics provider or dataset")
+    params = {"limit": limit, "offset": offset, "observations": 0}
+    if query:
+        params["q"] = query
+    url = "https://api.db.nomics.world/v22/series/" + quote(provider, safe="") + "/" + quote(dataset, safe="") + "?" + urlencode(params)
+    payload = json.loads(request(url))
+    result = payload.get("series")
+    if not isinstance(result, dict) or not isinstance(result.get("docs"), list) or "num_found" not in result:
+        raise ValueError("Invalid DBnomics catalog response")
+    for item in result["docs"]:
+        if item.get("provider_code") != provider or item.get("dataset_code") != dataset:
+            raise ValueError("DBnomics returned a different dataset")
+    return {"count": result["num_found"], "offset": offset, "series": result["docs"]}
 
 
 def fetch(code, start, request):

@@ -1,6 +1,6 @@
 # Spécification — Financial Data Engine
 
-Ce document est la **référence fonctionnelle et technique** du projet. Il définit les invariants, pas une obligation de construire tout immédiatement. Pour la séquence d'implémentation, voir `CODEX_TASKS.md`. La phase 4 ajoute les connecteurs DBnomics, Stooq et Cboe ainsi que les indicateurs drawdown et z-score ; la phase 3 fournit une migration explicite, des clichés FRED à date exacte pour `as_of`, les prix quotidiens bruts Alpha Vantage et des indicateurs rétrospectifs. Voir le README pour les garanties et limites effectives ; les intégrations réseau FRED et Alpha Vantage ne sont pas encore vérifiées avec une clé valide.
+Ce document est la **référence fonctionnelle et technique** du projet. Il définit les invariants, pas une obligation de construire tout immédiatement. Pour la séquence d'implémentation, voir `CODEX_TASKS.md`. La phase 4 ajoute les connecteurs DBnomics, Stooq, Cboe, Banque mondiale, Treasury Fiscal Data, Eurostat, Fed de New York, Frankfurter, BIS, INSEE et EIA ainsi que les indicateurs drawdown et z-score ; la phase 3 fournit une migration explicite, des clichés FRED à date exacte pour `as_of`, les prix quotidiens bruts Alpha Vantage et des indicateurs rétrospectifs. Voir le README pour les garanties et limites effectives ; les intégrations réseau FRED, Alpha Vantage et la synchronisation EIA ne sont pas encore vérifiées avec une clé personnelle valide.
 
 ## 1. Périmètre et principes
 
@@ -35,6 +35,11 @@ fd.status()
 - La fréquence native reste intacte : une série mensuelle n'est pas « quotidienne » par interpolation automatique.
 - `as_of` = **état publiquement connaissable à la date** seulement si les métadonnées de publication/versions le permettent. Si non, lever une erreur explicite ou indiquer l'absence de garantie : jamais de faux historique point-in-time.
 - Une interface publique courte et stable ; pas d'obligation pour l'appelant de connaître DuckDB, FRED ou les chemins internes.
+- La découverte distante FRED est exposée séparément par `search_fred` ; `search` recherche uniquement les séries locales. `sync()` sans argument synchronise les séries enregistrées, sans sélectionner automatiquement des séries du catalogue distant.
+- `search_catalog` consulte un catalogue embarqué de séries candidates BCE ; `register_catalog` enregistre une série choisie sans télécharger d'observations. La date de dernière observation indiquée est celle constatée lors de la constitution du catalogue.
+- `search_ecb` découvre des clés SDMX à distance en demandant une observation récente par série ; cette recherche n'enregistre rien dans la base locale.
+- `search_dbnomics` parcourt les métadonnées d'un jeu de données précis sans observations ; l'unité reste à vérifier à la source.
+- Les connecteurs BIS, EIA et INSEE acceptent des identifiants de série ou des dimensions explicites. Ils refusent les réponses ambiguës et vérifient fréquence et unité ; EIA et INSEE comparent aussi la définition. Le catalogue embarqué comprend des métadonnées BCE, Banque mondiale, BIS, EIA et Cboe, sans observations.
 
 ## 3. Stockage — 5 tables initiales (DuckDB)
 

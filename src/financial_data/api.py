@@ -3,6 +3,7 @@
 import json
 from datetime import date
 import warnings
+from importlib.resources import files
 
 import pandas as pd
 
@@ -27,6 +28,16 @@ def search(query):
         result = con.execute("SELECT * FROM series WHERE contains(lower(series_id), lower(?)) OR contains(lower(name), lower(?)) ORDER BY series_id", [query, query]).fetchdf()
     result["metadata"] = result["metadata"].map(lambda value: json.loads(value) if value is not None else None)
     return result
+
+
+def search_catalog(query=""):
+    """Search the bundled, unregistered starter catalog without network or database access."""
+    if not isinstance(query, str):
+        raise ValueError("Catalog query must be a string")
+    with files("financial_data").joinpath("catalog.csv").open(encoding="utf-8") as source:
+        result = pd.read_csv(source, dtype=str, keep_default_na=False)
+    match = result.apply(lambda column: column.str.contains(query, case=False, regex=False)).any(axis=1)
+    return result.loc[match].reset_index(drop=True)
 
 
 def _read(series_id, start, end, prices=False):
