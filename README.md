@@ -264,7 +264,40 @@ vol = fd.volatility("IBM", window=20, annualization=252)
 
 Définir `ALPHA_VANTAGE_API_KEY`. L'endpoint quotidien fournit les prix OHLCV bruts, sans ajustement des splits ou dividendes ; `adjusted_close` reste vide. La devise doit être vérifiée par l'utilisateur car cet endpoint ne la confirme pas. Aucune action sur titre n'est déduite des prix. La réponse compacte ne couvre que les 100 dernières observations ; `full=True` demande l'historique complet mais peut nécessiter une offre payante. Des interruptions longues peuvent créer des trous. Le fournisseur impose des quotas et des conditions propres aux données ; consulter sa [documentation](https://www.alphavantage.co/documentation/) et ses [conditions](https://www.alphavantage.co/terms_of_service/).
 
-La SMA utilise une fenêtre complète en nombre d'observations ; le momentum est un rendement simple sur `periods` observations. La volatilité est l'écart-type échantillon de rendements simples sur une fenêtre complète, annualisé par la racine du facteur fourni. `fd.spread("A", "B")` soustrait les deux séries sur l'union de leurs dates, sans remplissage. L'appelant vérifie la compatibilité des unités et devises. Les calculs sont rétrospectifs sur les **dernières données collectées** : ils ne constituent pas un backtest point-in-time, notamment pour les révisions macro, et les prix bruts ne sont pas des rendements totaux. Une valeur nulle au dénominateur produit une valeur manquante. `fd.drawdown("IBM")` mesure le recul depuis le plus haut historique observé ; des niveaux nuls ou négatifs ne produisent pas de valeur. `fd.zscore("IBM", window=20)` mesure l'écart à la moyenne sur une fenêtre complète, divisé par l'écart-type échantillon ; un écart-type nul donne une valeur manquante.
+### Indicateurs réutilisables
+
+Les 18 indicateurs acceptent un identifiant local ou directement une `pandas.Series` numérique à index croissant et unique. Le calcul sur des séries fournies fonctionne sans base de données ni réseau. La sortie est une `pandas.Series`, sauf pour `macd` et `bollinger_bands`, qui renvoient un `DataFrame` de trois colonnes.
+
+| Usage | Fonctions |
+| --- | --- |
+| Moyennes mobiles | `sma`, `ema`, `wma` (pondération linéaire) |
+| Signaux et dispersion | `rsi` (Wilder), `macd`, `bollinger_bands`, `zscore` |
+| Rendements et risque | `momentum`, `log_return`, `cumulative_return`, `volatility`, `drawdown`, `sharpe_ratio`, `sortino_ratio` |
+| Comparaison de séries | `spread`, `correlation`, `beta`, `tracking_error` |
+
+```python
+import pandas as pd
+import financial_data as fd
+
+levels = pd.Series([100.0, 110.0, 105.0], name="portfolio")
+fast = fd.ema(levels, window=2)
+risk = fd.drawdown(levels)
+help(fd.ema)  # signature, formule et traitement des données manquantes
+print(fd.indicator_help("ema")["documentation"])
+```
+
+Depuis un terminal, un agent peut lire le même contenu en JSON. Le champ `documentation` contient la formule, les unités et les conventions de calcul. En Python, `fd.indicator_help()` donne le catalogue complet sous forme de dictionnaire.
+
+```bash
+financial-data indicators
+financial-data indicators sharpe_ratio
+```
+
+Les fenêtres glissantes et les décalages se comptent en lignes. L'EMA utilise les observations valides, conserve son état pendant les trous et renvoie une valeur manquante à ces dates. Le facteur de volatilité vaut 252 par défaut pour des séances quotidiennes. Utiliser 12 pour des observations mensuelles ou 1 pour une volatilité par période. Momentum, volatilité et drawdown sont exprimés en décimal. `spread(left, right)` aligne les séries sur l'union des dates sans remplissage. L'appelant vérifie la compatibilité des unités et des devises.
+
+`beta`, `correlation` et `tracking_error` prennent deux séries de **niveaux à la même fréquence**, alignent leurs dates, puis calculent les rendements simples sur des intervalles identiques. `sharpe_ratio` et `sortino_ratio` prennent aussi des niveaux et acceptent respectivement un taux sans risque ou un objectif **par période, en décimal**. Par exemple, avec des niveaux mensuels, `fd.sharpe_ratio(levels, window=12, risk_free=0.002, annualization=12)` utilise un taux sans risque de 0,2 % par mois. Les dénominateurs nuls produisent une valeur manquante. Les bandes de Bollinger utilisent l'écart-type de population. [Définition de John Bollinger](https://www.bollingerbands.com/bollinger-bands)
+
+Un identifiant local lit les dernières données collectées. Pour un backtest d'une série révisée, fournir une série construite avec les données disponibles à la date considérée. Le type de rendement dépend des niveaux fournis. Par exemple, un prix brut donne un rendement de prix.
 
 Exemple d'intégration dans un script Portfolio Engine, après installation du package et configuration du même `FINANCIAL_DATA_HOME` :
 

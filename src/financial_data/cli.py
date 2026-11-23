@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from . import init, status, sync
+from . import indicator_help, init, status, sync
 
 
 def main():
@@ -11,6 +11,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("status")
+    reference = commands.add_parser("indicators", help="Show indicator signatures and formulas as JSON")
+    reference.add_argument("name", nargs="?", help="Public function name (omit to list all)")
     run = commands.add_parser("sync")
     run.add_argument("series", nargs="+")
     run.add_argument("--full", action="store_true")
@@ -19,6 +21,12 @@ def main():
         print(init())
     elif args.command == "status":
         print(status().to_string(index=False))
+    elif args.command == "indicators":
+        try:
+            result = indicator_help(args.name)
+        except KeyError as error:
+            reference.error(error.args[0])
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         result = sync(args.series, full=args.full)
         print(json.dumps(result, ensure_ascii=False, indent=2))

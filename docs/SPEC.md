@@ -24,7 +24,7 @@ fd.get_prices("LQQ", start="2015-01-01")  # OHLCV avec champs explicites
 fd.search("taux 10 ans")
 fd.metadata("SP500")
 fd.sma("SP500", window=200)
-fd.indicator("spread", ["US_10Y", "US_2Y"])
+fd.spread("US_10Y", "US_2Y")
 fd.sync(series=["US_CPI", "SP500"])
 fd.status()
 ```
@@ -136,10 +136,11 @@ Ordre de priorité suggéré : **FRED** (avec vintages ALFRED lorsque l'accès l
 
 ## 7. Indicateurs dérivés
 
-- Calculs **dans `indicators/`**, à partir de séries primaires : SMA/EMA, momentum, rendement, volatilité, spread, drawdown, etc.
-- Même API de lecture que les sources lorsque pertinent, sans créer une table par formule ni une table par fenêtre.
-- Paramètres explicites : SMA 200 **observations** plutôt que 200 jours calendaires, annualisation (252 si séances), choix des rendements simples/log, taux sans risque, conventions de fenêtres.
-- Pas de **look-ahead** : toute valeur calculée à date t utilise seulement les données pertinentes connues à t ; respecter `as_of` macro quand possible.
+- 18 fonctions calculent à la demande dans `indicators/`. Chaque série en entrée est un identifiant local ou une `pandas.Series` numérique à index unique et croissant. Le résultat est une `pandas.Series`, sauf pour `macd` (`macd`, `signal`, `histogram`) et `bollinger_bands` (`lower`, `middle`, `upper`), qui renvoient un `DataFrame` sur le même index.
+- Les docstrings portent les formules, paramètres, unités et conventions. `help(fd.ema)` les affiche en Python, `fd.indicator_help("ema")` expose la signature et la documentation sous forme de dictionnaire, et `financial-data indicators ema` les expose en JSON. Sans nom, les deux interfaces de référence renvoient le catalogue complet.
+- Les fenêtres glissantes et les décalages se comptent en lignes. Le span de l'EMA fixe son lissage et le nombre d'observations valides requis avant le premier résultat. Elle est initialisée à la première valeur valide et conserve son état sur un trou, avec une sortie manquante à cette date. La volatilité utilise des rendements simples et un facteur d'annualisation explicite, 252 par défaut.
+- Le bêta, la corrélation et le tracking error calculent les rendements après alignement des niveaux sur l'union triée des index, sans remplissage. Le Sharpe et le Sortino utilisent un taux constant par période en décimal (zéro par défaut) et un facteur d'annualisation en périodes par an (252 par défaut). Le Sortino mesure l'écart à l'objectif sur l'ensemble de la fenêtre, en comptant zéro lorsque le rendement atteint ou dépasse l'objectif.
+- Les calculs à la date t utilisent les lignes jusqu'à t. Une lecture par identifiant utilise les dernières versions collectées. Pour une analyse point-in-time, sélectionner les versions disponibles à chaque date en amont et passer la série correspondante au calcul.
 - **V1 = calcul à la demande**, sans cache persistent. Un cache de résultats peut être ajouté ensuite, indexé au minimum par série(s), paramètres, version de formule et version/fraîcheur des données sources ; invalider si les sources changent.
 
 ## 8. Installation, configuration et synchronisation
