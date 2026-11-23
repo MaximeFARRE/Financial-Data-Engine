@@ -15,6 +15,7 @@ dependencies = [
   "pandas>=2.1",
   "pytz",  # DuckDB reads TIMESTAMPTZ values through pytz
   "requests>=2.31",
+  "openpyxl>=3.1",
 ]
 
 [project.scripts]

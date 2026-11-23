@@ -10,9 +10,9 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, stooq, treasury_fiscal, treasury_yields, world_bank
+from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, ssga, stooq, treasury_fiscal, treasury_yields, world_bank
 
-PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
+PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "ssga": ssga.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 _last_request = 0.0
 
 
@@ -70,6 +70,9 @@ def register_catalog(series_id):
         return
     if item.provider == "ken_french":
         register_french_series(item.series_id, item.provider_code)
+        return
+    if item.provider == "ssga":
+        _register_ssga_nav(item.series_id, item.provider_code, json.loads(item.source_definition))
         return
     if item.provider in ("world_bank", "eia"):
         definition = json.loads(item.source_definition)
@@ -226,6 +229,24 @@ def register_price_series(series_id, name, provider_code, currency, metadata=Non
         value_kind="price", adjustment="raw", metadata=metadata))
 
 
+def _register_ssga_nav(series_id, ticker, definition):
+    if not isinstance(series_id, str) or not series_id.strip():
+        raise ValueError('Provide a series identifier')
+    database.write_series(dict(series_id=series_id, name=definition['fund_name'], kind='market',
+        provider='ssga', provider_code=ticker, frequency='D', unit='USD', currency='USD',
+        value_kind='fund NAV', adjustment='unadjusted NAV', metadata={'source_definition': definition,
+        'close_field': 'fund NAV, not exchange price', 'distribution_adjustment': 'none',
+        'split_adjustment': 'none', 'source_url': 'https://www.ssga.com/us/en/intermediary/etfs',
+        'publication_time': 'unknown'}))
+
+
+def register_ssga_nav(series_id, ticker):
+    """Register an official State Street US ETF NAV after checking its workbook."""
+    data = ssga.fetch(ticker, None, _request)
+    validate.prices(data['prices'])
+    _register_ssga_nav(series_id, ticker, data['definition'])
+
+
 
 def register_stooq_series(series_id, name, provider_code, currency):
     """Register a Stooq instrument with an explicitly unspecified adjustment."""
@@ -300,8 +321,8 @@ def sync(series=None, full=False):
             provider = info["provider"]
             if provider not in PROVIDERS:
                 raise ValueError("Unsupported provider")
-            if provider in ("alpha_vantage", "stooq", "cboe"):
-                expected = {"alpha_vantage": "raw", "stooq": "unknown", "cboe": "not applicable"}[provider]
+            if provider in ("alpha_vantage", "stooq", "cboe", "ssga"):
+                expected = {"alpha_vantage": "raw", "stooq": "unknown", "cboe": "not applicable", "ssga": "unadjusted NAV"}[provider]
                 if info["kind"] != "market" or info["frequency"] != "D" or info["adjustment"] != expected:
                     raise ValueError("Market series definition does not match provider")
                 if provider == "alpha_vantage":
@@ -311,7 +332,11 @@ def sync(series=None, full=False):
                         last = con.execute("SELECT max(session_date) FROM prices WHERE series_id = ?", [series_id]).fetchone()[0]
                     start = (last - timedelta(days=90)).isoformat() if last and not full else None
                     data = PROVIDERS[provider](info["provider_code"], start, _request)
+                if provider == "ssga" and data['definition'] != (info['metadata'] or {}).get('source_definition'):
+                    raise ValueError('State Street fund definition changed; review before syncing')
                 quality = validate.prices(data["prices"])
+                if provider == 'ssga':
+                    quality.update(data['quality'])
                 quality["adjustment"] = expected
                 fetched = datetime.now(timezone.utc)
                 records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in data["prices"]]
