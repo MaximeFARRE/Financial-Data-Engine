@@ -43,6 +43,7 @@ fd.status()
 - Le Trésor américain fournit des taux au pair nominaux et réels par maturité ; l'archive 1990–2024 et les flux annuels sont vérifiés avant écriture. Les indices actions BCE dans le catalogue sont des moyennes mensuelles de clôtures, à convention de rendement non confirmée.
 - Les fichiers quotidiens Kenneth French fournissent des rendements en pourcentage, non des niveaux d'indices : facteurs long-short et portefeuilles pondérés par capitalisation sont identifiés séparément. Les données courantes ne constituent pas un historique point-in-time.
 - Les NAV quotidiennes State Street sont stockées dans le champ `close` avec le type `fund NAV` et la convention `unadjusted NAV`. Elles ne sont ni des cours négociés ni des rendements totaux ; les NAV nulles ou absentes ne sont pas écrites et sont comptées dans le journal qualité.
+- CNN Fear & Greed est fourni par un miroir tiers dont la provenance change en 2021 ; les ratios put/call Cboe concernent les volumes. Les archives Cboe sont figées en 2019 et les jours ultérieurs doivent être collectés ou demandés explicitement ; aucun historique point-in-time n'est supposé.
 
 ## 3. Stockage — 5 tables initiales (DuckDB)
 

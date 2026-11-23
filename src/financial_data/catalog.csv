@@ -554,3 +554,9 @@ SSGA_SPYD_NAV,State Street® SPDR® Portfolio S&P 500® High Dividend ETF,ssga,S
 SSGA_SPYV_NAV,State Street® SPDR® Portfolio S&P 500® Value ETF,ssga,SPYV,D,USD,US value,2026-11-20,"{""fund_name"": ""State Street® SPDR® Portfolio S&P 500® Value ETF"", ""ticker"": ""SPYV""}"
 SSGA_SPDW_NAV,State Street® SPDR® Portfolio Developed World ex-US ETF,ssga,SPDW,D,USD,developed ex-US,2026-11-20,"{""fund_name"": ""State Street® SPDR® Portfolio Developed World ex-US ETF"", ""ticker"": ""SPDW""}"
 SSGA_SPEM_NAV,State Street® SPDR® Portfolio Emerging Markets ETF,ssga,SPEM,D,USD,emerging markets,2026-11-20,"{""fund_name"": ""State Street® SPDR® Portfolio Emerging Markets ETF"", ""ticker"": ""SPEM""}"
+CNN_FEAR_GREED,"CNN Fear & Greed Index, third-party mirror",cnn_mirror,fear_and_greed,D,index points (0-100),market sentiment,2026-11-20,
+CBOE_PUT_CALL_TOTAL,Cboe TOTAL put/call volume ratio,cboe_put_call,TOTAL,D,put volume / call volume,options sentiment,2019-10-04,
+CBOE_PUT_CALL_INDEX,Cboe INDEX put/call volume ratio,cboe_put_call,INDEX,D,put volume / call volume,options sentiment,2019-10-04,
+CBOE_PUT_CALL_EQUITY,Cboe EQUITY put/call volume ratio,cboe_put_call,EQUITY,D,put volume / call volume,options sentiment,2019-10-04,
+CBOE_PUT_CALL_ETP,Cboe ETP put/call volume ratio,cboe_put_call,ETP,D,put volume / call volume,options sentiment,2019-10-04,
+CBOE_PUT_CALL_SPX,Cboe SPX put/call volume ratio,cboe_put_call,SPX,D,put volume / call volume,options sentiment,2019-10-04,

@@ -10,9 +10,10 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, ssga, stooq, treasury_fiscal, treasury_yields, world_bank
+from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, ssga, stooq, treasury_fiscal, treasury_yields, world_bank
 
 PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "ssga": ssga.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
+PROVIDERS.update({'cnn_mirror': cnn.fetch, 'cboe_put_call': cboe.fetch_put_call})
 _last_request = 0.0
 
 
@@ -73,6 +74,12 @@ def register_catalog(series_id):
         return
     if item.provider == "ssga":
         _register_ssga_nav(item.series_id, item.provider_code, json.loads(item.source_definition))
+        return
+    if item.provider == 'cnn_mirror':
+        register_fear_greed(item.series_id)
+        return
+    if item.provider == 'cboe_put_call':
+        register_cboe_put_call(item.series_id, item.provider_code)
         return
     if item.provider in ("world_bank", "eia"):
         definition = json.loads(item.source_definition)
@@ -265,6 +272,62 @@ def register_cboe_series(series_id, provider_code):
         provider_code=provider_code, frequency="D", unit="index points", value_kind="implied volatility index",
         adjustment="not applicable", metadata={"fields": "daily closing level", "publication_time": "unknown"}))
 
+
+def register_fear_greed(series_id='CNN_FEAR_GREED'):
+    """Register the CNN score distributed by a third-party historical mirror."""
+    if not isinstance(series_id, str) or not series_id.strip():
+        raise ValueError('Provide a series identifier')
+    database.write_series(dict(series_id=series_id, name='CNN Fear & Greed Index (third-party mirror)',
+        kind='macro', provider='cnn_mirror', provider_code='fear_and_greed', frequency='D',
+        unit='index points (0-100)', value_kind='market sentiment score', metadata={
+            'source_url': cnn.URL, 'original_source': 'CNN',
+            'history': 'before 2021-02-01: third-party compiled archive; later: third-party CNN mirror',
+            'publication_time': 'unknown', 'vintage_history': 'not available'}))
+
+
+def register_cboe_put_call(series_id, code):
+    """Register a Cboe volume put/call ratio; SPX historical definition differs from modern SPX aggregate."""
+    if not isinstance(series_id, str) or not series_id.strip() or code not in cboe._PC_FILES:
+        raise ValueError('Provide a series identifier and supported Cboe ratio')
+    database.write_series(dict(series_id=series_id, name=f'Cboe {code} put/call volume ratio',
+        kind='macro', provider='cboe_put_call', provider_code=code, frequency='D',
+        unit='put volume / call volume', value_kind='options volume put/call ratio', metadata={
+            'source_url': 'https://www.cboe.com/us/options/market_statistics/historical_data/',
+            'coverage': 'archives to 2019-10-04; later dates only when collected or explicitly backfilled',
+            'publication_time': 'unknown', 'note': 'Cboe scope and product definitions may change over time'}))
+
+
+def backfill_cboe_put_call(series_id, start, end):
+    """Explicitly retrieve dated Cboe daily pages, one request per calendar day."""
+    from datetime import date
+    from zoneinfo import ZoneInfo
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise ValueError('start and end must be YYYY-MM-DD dates') from None
+    if first < date(2019, 10, 7) or last < first or last >= datetime.now(ZoneInfo('America/New_York')).date():
+        raise ValueError('Use a closed date range starting on or after 2019-10-07')
+    info = metadata(series_id)
+    if info['provider'] != 'cboe_put_call' or info['provider_code'] == 'SPX':
+        raise ValueError('Backfill requires a supported Cboe total, index, equity or ETP ratio')
+    started = datetime.now(timezone.utc)
+    rows, day = [], first
+    while day <= last:
+        # Closed weekends are not requested; holidays are checked against the source.
+        if day.weekday() < 5:
+            item = cboe.fetch_put_call_day(info['provider_code'], day.isoformat(), _request)
+            if item is not None:
+                rows.append(item)
+        day += timedelta(days=1)
+    quality = validate.observations(rows)
+    quality['coverage'] = 'explicit Cboe daily-page date range; no calendar completeness guarantee'
+    fetched = datetime.now(timezone.utc)
+    log = dict(series_id=series_id, provider='cboe_put_call', started_at=started, finished_at=fetched,
+               status='success', last_date=max((row['observation_date'] for row in rows), default=None), quality=quality)
+    records = [{**row, 'series_id': series_id, 'fetched_at': fetched} for row in rows]
+    counts = database.write_sync(records, log)
+    return {'series_id': series_id, 'status': 'success', **counts, 'quality': quality}
+
 def search_fred(query, limit=100, offset=0):
     """Search FRED's remote catalog; results are not registered automatically."""
     if not isinstance(query, str) or not query.strip():
@@ -351,7 +414,7 @@ def sync(series=None, full=False):
                 last = con.execute("SELECT max(observation_date) FROM observations WHERE series_id = ?", [series_id]).fetchone()[0]
             # A bounded overlap catches recent revisions; full=True checks older history.
             start = (last - timedelta(days=90)).isoformat() if last and not full else None
-            request = request_shared if provider in ("ny_fed", "treasury_yields", "ken_french") else _request
+            request = request_shared if provider in ("ny_fed", "treasury_yields", "ken_french", "cboe_put_call") else _request
             data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
@@ -364,6 +427,8 @@ def sync(series=None, full=False):
             elif data["unit"] != info["unit"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
             quality = validate.observations(data["observations"])
+            if provider in ('cboe_put_call', 'cnn_mirror'):
+                quality.update(data['quality'])
             if provider in ("dbnomics", "world_bank") and (info["metadata"] or {}).get("unit_verification") == "caller":
                 quality["unit"] = "provided by caller; not independently verified"
             fetched = datetime.now(timezone.utc)
