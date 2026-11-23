@@ -10,9 +10,9 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ny_fed, stooq, treasury_fiscal, world_bank
+from .providers import alpha_vantage, bis, cboe, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ny_fed, stooq, treasury_fiscal, treasury_yields, world_bank
 
-PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
+PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 _last_request = 0.0
 
 
@@ -65,6 +65,9 @@ def register_catalog(series_id):
     if item.provider == "cboe":
         register_cboe_series(item.series_id, item.provider_code)
         return
+    if item.provider == "treasury_yields":
+        register_treasury_yield(item.series_id, item.provider_code)
+        return
     if item.provider in ("world_bank", "eia"):
         definition = json.loads(item.source_definition)
         source = {"world_bank": "https://data.worldbank.org/", "eia": "https://www.eia.gov/"}[item.provider]
@@ -75,10 +78,12 @@ def register_catalog(series_id):
         database.write_series(dict(series_id=item.series_id, name=item['name'], kind="macro", provider=item.provider,
                                    provider_code=item.provider_code, frequency=item.frequency, unit=item.unit, metadata=details))
         return
+    details = {"catalog_category": item.category, "catalog_latest_observation": item.latest_observation,
+               "source_url": {"ecb": "https://data.ecb.europa.eu/", "bis": "https://data.bis.org/"}[item.provider], "publication_time": "unknown"}
+    if item.source_definition:
+        details.update(json.loads(item.source_definition))
     register_series(item.series_id, item['name'], item.provider, item.provider_code,
-                    item.frequency, item.unit,
-                    metadata={"catalog_category": item.category, "catalog_latest_observation": item.latest_observation,
-                              "source_url": {"ecb": "https://data.ecb.europa.eu/", "bis": "https://data.bis.org/"}[item.provider], "publication_time": "unknown"})
+                    item.frequency, item.unit, metadata=details)
 
 
 
@@ -140,6 +145,19 @@ def register_treasury_debt_series(series_id, field):
     database.write_series(dict(series_id=series_id, name=f"US Treasury debt: {field}", kind="macro",
         provider="treasury_fiscal", provider_code=field, frequency="irregular", unit="USD", currency="USD",
         value_kind="debt outstanding", metadata={"source": "Debt to the Penny", "publication_time": "unknown"}))
+
+
+def register_treasury_yield(series_id, code):
+    """Register a Treasury constant-maturity nominal or real par yield."""
+    kind, sep, maturity = code.partition('/') if isinstance(code, str) else ('', '', '')
+    choices = {'nominal': treasury_yields.NOMINAL, 'real': treasury_yields.REAL}
+    if not isinstance(series_id, str) or not series_id.strip() or not sep or maturity not in choices.get(kind, {}):
+        raise ValueError('Unsupported Treasury yield curve or maturity')
+    database.write_series(dict(series_id=series_id, name=f'US Treasury {kind} par yield {maturity}',
+        kind='macro', provider='treasury_yields', provider_code=code, frequency='D', unit='percent per annum',
+        currency='USD', value_kind='constant maturity par yield', metadata={
+            'yield_type': kind, 'publication_time': 'unknown',
+            'source_url': 'https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics'}))
 
 
 def register_eurostat_series(series_id, name, dataset, dimensions):
@@ -250,11 +268,11 @@ def sync(series=None, full=False):
     if not series or any(not isinstance(item, str) or not item for item in series) or len(set(series)) != len(series):
         raise ValueError("Provide a non-empty list of distinct series identifiers")
     results = []
-    ny_fed_responses = {}
-    def request_ny_fed(url):
-        if url not in ny_fed_responses:
-            ny_fed_responses[url] = _request(url)
-        return ny_fed_responses[url]
+    shared_responses = {}
+    def request_shared(url):
+        if url not in shared_responses:
+            shared_responses[url] = _request(url)
+        return shared_responses[url]
     for series_id in series:
         started = datetime.now(timezone.utc)
         provider = None
@@ -289,7 +307,7 @@ def sync(series=None, full=False):
                 last = con.execute("SELECT max(observation_date) FROM observations WHERE series_id = ?", [series_id]).fetchone()[0]
             # A bounded overlap catches recent revisions; full=True checks older history.
             start = (last - timedelta(days=90)).isoformat() if last and not full else None
-            request = request_ny_fed if provider == "ny_fed" else _request
+            request = request_shared if provider in ("ny_fed", "treasury_yields") else _request
             data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")

@@ -107,6 +107,7 @@
 - **Docs :** https://datahelpdesk.worldbank.org/knowledgebase/articles/889392 ; https://datahelpdesk.worldbank.org/knowledgebase/articles/898581
 
 ### 06 — OCDE / OECD — P1 ✅
+- **Essai depuis cet environnement :** endpoint SDMX bloqué par une vérification Cloudflare HTTP 403 ; aucune intégration directe déclarée opérationnelle.
 - **Récupérer :** leading indicators (CLI), PIB, activité, inflation, emploi, comparaisons internationales.
 - **Auth :** public, sans clé mais requêtes limitées/protégées ; ralentir les appels.
 - **Endpoint officiel d'exemple :** `https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_CLI/.M.LI...AA...H?startPeriod=2023-02&dimensionAtObservation=AllDimensions&format=csvfilewithlabels` ; découverte `https://sdmx.oecd.org/public/rest/dataflow/all`.
@@ -131,6 +132,7 @@
 - **Docs :** https://www.insee.fr/fr/information/1302169?question=comment-utiliser-l-api-melodi ; https://www.insee.fr/fr/information/2862759
 
 ### 09 — Banque de France Webstat — P2 ✅
+- **Essai depuis cet environnement :** endpoints `series` et `observations` renvoyant HTTP 404 sans authentification ; le guide Webstat indique qu'une clé personnelle est requise.
 - **Récupérer :** crédit, taux, flux financiers, statistiques monétaires et internationales françaises.
 - **Auth :** consulter les exigences de compte/clé selon l'export ; une FAQ signale un compte personnel pour certaines extractions automatisées.
 - **Endpoint actuel de migration :** `https://webstat.banque-france.fr/api/explore/v2.1/catalog/datasets/series/exports/json?...` ; pour les observations `https://webstat.banque-france.fr/api/explore/v2.1/catalog/datasets/observations/exports/json?...`.
