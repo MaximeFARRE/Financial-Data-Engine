@@ -15,6 +15,7 @@ from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, eurost
 PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "ssga": ssga.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 PROVIDERS.update({'cnn_mirror': cnn.fetch, 'cboe_put_call': cboe.fetch_put_call})
 PROVIDERS['pink_sheet'] = pink_sheet.fetch
+PROVIDERS['fred_public'] = fred.fetch_public
 _last_request = 0.0
 
 
@@ -25,7 +26,8 @@ def _request(url):
         time.sleep(max(0, interval - (time.monotonic() - _last_request)))
         _last_request = time.monotonic()
         try:
-            response = requests.get(url, headers={"User-Agent": "financial-data-engine/0.0.1"}, timeout=30)
+            agent = requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.0.1"
+            response = requests.get(url, headers={"User-Agent": agent}, timeout=30)
         except requests.RequestException:
             raise RuntimeError("Provider connection failed") from None
         if 200 <= response.status_code < 300:
@@ -112,6 +114,18 @@ def register_catalog(series_id):
                     item.frequency, item.unit, metadata=details)
 
 
+
+
+def register_fred_public(series_id, provider_code):
+    """Register a public FRED graph series using its current source metadata."""
+    if not isinstance(series_id, str) or not series_id.strip():
+        raise ValueError("A series identifier is required")
+    data = fred.fetch_public(provider_code, None, _request)
+    validate.observations(data["observations"])
+    database.write_series(dict(series_id=series_id, name=data["definition"]["title"], kind="macro",
+        provider="fred_public", provider_code=provider_code, frequency=data["frequency"], unit=data["unit"],
+        metadata={"source_definition": data["definition"], "source_url": "https://fred.stlouisfed.org/series/" + provider_code,
+                  "publication_time": "unknown", "vintages": "not available"}))
 
 
 def register_dbnomics_series(series_id, name, provider_code, unit):
@@ -431,8 +445,8 @@ def sync(series=None, full=False):
             data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
-            if provider in ("dbnomics", "world_bank", "eurostat"):
-                if data["definition"] != (info["metadata"] or {}).get("source_definition"):
+            if provider in ("dbnomics", "world_bank", "eurostat", "fred_public"):
+                if data["definition"] != (info["metadata"] or {}).get("source_definition") or (provider == "fred_public" and data["unit"] != info["unit"]):
                     raise ValueError(f"{provider} series definition changed; review before syncing")
             elif provider in ("eia", "insee"):
                 if data["definition"] != (info["metadata"] or {}).get("source_definition") or data["unit"] != info["unit"]:

@@ -44,7 +44,7 @@ fd.status()
 - Les fichiers quotidiens Kenneth French fournissent des rendements en pourcentage, non des niveaux d'indices : facteurs long-short et portefeuilles pondérés par capitalisation sont identifiés séparément. Les données courantes ne constituent pas un historique point-in-time.
 - Les NAV quotidiennes State Street sont stockées dans le champ `close` avec le type `fund NAV` et la convention `unadjusted NAV`. Elles ne sont ni des cours négociés ni des rendements totaux ; les NAV nulles ou absentes ne sont pas écrites et sont comptées dans le journal qualité.
 - CNN Fear & Greed est fourni par un miroir tiers dont la provenance change en 2021 ; les ratios put/call Cboe concernent les volumes. Les archives Cboe sont figées en 2019 et les jours ultérieurs doivent être collectés ou demandés explicitement ; aucun historique point-in-time n'est supposé.
-- Le catalogue inclut courbes BCE, taux et volumes de crédit, macro Eurostat, spreads FRED et prix mensuels de matières premières de la Banque mondiale. Les spreads FRED restent à vérifier avec une clé ; le connecteur Pink Sheet refuse une colonne signalée incohérente par le classeur source.
+- Le catalogue inclut courbes BCE, taux et volumes de crédit, macro Eurostat, spreads FRED et prix mensuels de matières premières de la Banque mondiale. Les spreads FRED sont accessibles via le CSV public ; leur accès par l’API avec clé reste à vérifier ; le connecteur Pink Sheet refuse une colonne signalée incohérente par le classeur source.
 
 ## 3. Stockage — 5 tables initiales (DuckDB)
 
@@ -103,6 +103,8 @@ Pour chaque exécution : source/séries, début/fin, état, nombres de lignes no
 - Une version de schéma simple (ex. `PRAGMA user_version` si supporté et vérifié ou table minimale dédiée en cas de besoin). **Pas de migration lourde au lancement**.
 - Toute migration doit être **explicite et testée**, jamais déclenchée par une lecture ordinaire.
 - DuckDB sert à l'analyse ; ne pas supposer des écritures simultanées depuis plusieurs processus. Un seul processus responsable des écritures.
+
+Les séries FRED accessibles par page et CSV publics peuvent être enregistrées avec `register_fred_public`. Les métadonnées source, fréquence, unité et désaisonnalisation sont contrôlées à chaque synchronisation ; ces données révisées ne constituent pas des vintages utilisables avec `as_of`.
 
 ## 4. Calendriers, fréquences et trous de données
 

@@ -72,3 +72,41 @@ def fetch_vintage(code, as_of, request):
         if not batch:
             raise ValueError("FRED returned an incomplete vintage page")
     return {"frequency": items[0]["frequency_short"], "unit": items[0]["units"], "observations": rows}
+
+
+def fetch_public(code, start, request):
+    """Read the public FRED table metadata and untransformed graph CSV."""
+    import csv
+    from datetime import date
+    from html import unescape
+    from io import StringIO
+    import re
+
+    if not isinstance(code, str) or not re.fullmatch(r'[A-Za-z0-9_]+', code):
+        raise ValueError('Invalid FRED series code')
+    page = request('https://fred.stlouisfed.org/data/' + code).decode('utf-8')
+    match = re.search(r'<table\b[^>]*aria-label="metadata\s*-\s*[^\"]*"[^>]*>(.*?)</table>', page, re.S | re.I)
+    if not match:
+        raise ValueError('FRED metadata table missing')
+    pairs = re.findall(r'<th\b[^>]*>(.*?)</th>\s*<td\b[^>]*>(.*?)</td>', match.group(1), re.S | re.I)
+    clean = lambda s: unescape(re.sub(r'<[^>]*>', '', s)).strip()
+    meta = {clean(key): clean(value) for key, value in pairs}
+    if meta.get('Series ID') != code:
+        raise ValueError('FRED returned a different series')
+    frequency = {'Daily': 'D', 'Weekly': 'W', 'Monthly': 'M', 'Quarterly': 'Q', 'Annual': 'A', 'Semiannual': 'SA'}.get(meta.get('Frequency', '').split(',')[0])
+    if not frequency or not all(meta.get(key) for key in ('Title', 'Source', 'Units', 'Seasonal Adjustment')):
+        raise ValueError('Incomplete or unsupported FRED metadata')
+    content = request('https://fred.stlouisfed.org/graph/fredgraph.csv?' + urlencode({'id': code})).decode('utf-8-sig')
+    reader = csv.DictReader(StringIO(content))
+    if reader.fieldnames != ['observation_date', code]:
+        raise ValueError('FRED CSV columns do not match the requested series')
+    rows = []
+    for item in reader:
+        day, value = item['observation_date'], item[code]
+        date.fromisoformat(day)
+        if value is None or item.get(None):
+            raise ValueError('Invalid FRED CSV row')
+        if not start or day >= start:
+            rows.append({'observation_date': day, 'value': None if value in ('', '.') else float(value), 'status': None})
+    definition = {'title': meta['Title'], 'source': meta['Source'], 'seasonal_adjustment': meta['Seasonal Adjustment'], 'source_frequency': meta['Frequency']}
+    return {'frequency': frequency, 'unit': meta['Units'], 'definition': definition, 'observations': rows}
