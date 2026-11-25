@@ -86,7 +86,10 @@ def _request(url, *, payload=None):
             response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
                         requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
         except requests.RequestException:
-            raise RuntimeError("Provider connection failed") from None
+            if attempt == 2:
+                raise RuntimeError("Provider connection failed") from None
+            time.sleep(2 ** attempt)
+            continue
         if 200 <= response.status_code < 300:
             return response.content
         if response.status_code not in (429, 503) or attempt == 2:
