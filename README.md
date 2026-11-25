@@ -101,6 +101,16 @@ Définir `FRED_API_KEY` dans l'environnement avant la synchronisation FRED ; une
 
 Pour découvrir des séries FRED sans télécharger leurs historiques, `fd.search_fred("inflation", limit=100, offset=0)` renvoie une page de métadonnées et le nombre total de résultats. Choisir une série et vérifier sa définition et ses droits, puis l'enregistrer avec `fd.register_series(id_local, item["title"], "fred", item["id"], item["frequency_short"], item["units"])`. `fd.search()` reste une recherche exclusivement locale. L'enregistrement ne télécharge pas l'historique ; `fd.sync()` synchronise toutes les séries enregistrées, et `fd.sync([id_local])` uniquement la sélection. Les quotas s'appliquent à chaque appel fournisseur ; aucune planification automatique n'est installée.
 
+Une application peut demander une série et sa synchronisation en un appel :
+
+```python
+result = fd.ensure("US78462F1030")  # ISIN du fonds SPY
+prices = fd.get_prices(result["series_id"])
+# Pour un ticker dont le fournisseur est connu : fd.ensure("DIA", provider="ssga")
+```
+
+`ensure` accepte un identifiant de série local, un code fournisseur ou un ISIN. Il cherche dans la base et le catalogue, enregistre au besoin, synchronise et retourne la source, les bornes de données et le détail du résultat. Pour un ISIN ou un ticker non qualifié, OpenFIGI vérifie la correspondance ; un résultat ambigu ou introuvable est refusé. La découverte automatique d’un ETF hors catalogue est actuellement limitée aux NAV USD de State Street, non ajustées des distributions. La cotation, les prix ajustés et le Total Return ne sont pas déduits de cette NAV. La base doit déjà être initialisée avec `init()` ; un échec de synchronisation peut laisser la série enregistrée sans observations.
+
 Pour les séries publiques, `fd.register_fred_public("FRED_PUBLIC_DCOILWTICO", "DCOILWTICO")` puis `fd.sync("FRED_PUBLIC_DCOILWTICO", full=True)` utilisent les métadonnées de la page FRED et le fichier CSV public, sans clé. La source, l’unité, la fréquence et la désaisonnalisation sont vérifiées à chaque synchronisation. Le flux fournit les valeurs courantes révisées, sans vintages ni garantie point-in-time ; les champs manquants restent nuls. Certaines séries ICE BofA ne publient qu’environ trois ans d’historique. L’API FRED classique et `sync_vintage` nécessitent toujours leur clé.
 
 Un catalogue embarqué, consultable sans base ni réseau, propose 637 séries identifiées au 24 novembre 2026 : BCE, Banque mondiale, BIS, Trésor américain, EIA, Cboe, CNN via un miroir tiers, Kenneth French et State Street. Il couvre notamment PIB et croissance, consommation, emploi, production, crédit, monnaie, dette, indices boursiers, facteurs, taux, pétrole, gaz, volatilité, inflation et changes. Il inclut des séries arrêtées ; `latest_observation` indique la dernière période renvoyée lors de sa constitution, pas une garantie de fraîcheur, et peut être vide. Les unités et fréquences sont celles de la source ou, si le champ unité Banque mondiale est vide, explicitées depuis le nom de l'indicateur et marquées comme non vérifiées automatiquement. Les séries ne sont ni enregistrées ni téléchargées automatiquement.

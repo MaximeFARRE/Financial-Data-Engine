@@ -48,6 +48,8 @@ fd.status()
 
 - Les indices Total Return quotidiens MSCI, STOXX, Euronext et le S&P 500 via StockQuote conservent leur source, leur devise et leur variante nette ou brute lorsqu’elle est connue. Euronext ne fournit que deux ans glissants ; StockQuote est un miroir tiers. Les périodes avant la première observation ne sont pas reconstruites.
 
+- `ensure` résout un identifiant exact, enregistre si nécessaire, synchronise et indique les observations effectivement stockées. OpenFIGI sert à vérifier les identifiants et les ambiguïtés ; la découverte de nouveaux ETF est limitée aux NAV State Street non ajustées. Une ambiguïté, une donnée absente ou une erreur de fournisseur n’est jamais présentée comme un téléchargement réussi.
+
 ## 3. Stockage — 5 tables initiales (DuckDB)
 
 L'objectif est **cinq tables**, pas une table par indicateur ou fournisseur. Un modèle relationnel minimal suffit ; les colonnes listées sont des **champs conceptuels**, Codex doit fixer des types et contraintes cohérents.

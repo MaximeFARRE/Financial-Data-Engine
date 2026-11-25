@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat, frankfurter, fred, insee, ken_french, msci, ny_fed, pink_sheet, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank
+from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat, frankfurter, fred, insee, ken_french, msci, ny_fed, openfigi, pink_sheet, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank
 
 PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "ssga": ssga.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 PROVIDERS.update({'cnn_mirror': cnn.fetch, 'cboe_put_call': cboe.fetch_put_call})
@@ -23,7 +23,7 @@ PROVIDERS['stoxx'] = stoxx.fetch
 _last_request = 0.0
 
 
-def _request(url):
+def _request(url, *, payload=None):
     global _last_request
     for attempt in range(3):
         interval = 2.1 if url.startswith("https://api.insee.fr/") else 0.55
@@ -31,7 +31,8 @@ def _request(url):
         _last_request = time.monotonic()
         try:
             agent = requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.0.1"
-            response = requests.get(url, headers={"User-Agent": agent}, timeout=30)
+            response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
+                        requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
         except requests.RequestException:
             raise RuntimeError("Provider connection failed") from None
         if 200 <= response.status_code < 300:
@@ -49,6 +50,80 @@ def _request(url):
         if delay.isdigit() and int(delay) > 60:
             raise RuntimeError("Provider requested a retry after more than 60 seconds")
         time.sleep(int(delay) if delay.isdigit() else 2 ** attempt)
+
+
+def ensure(identifier, *, provider=None, full=False):
+    """Find or register one unambiguous series, sync it and describe stored data."""
+    import re
+    if not isinstance(identifier, str) or not identifier.strip():
+        raise ValueError("An instrument or series identifier is required")
+    if provider is not None and (not isinstance(provider, str) or provider not in PROVIDERS):
+        raise ValueError("Unsupported provider")
+    if not isinstance(full, bool):
+        raise ValueError("full must be a boolean")
+    identifier = identifier.strip()
+    # An exact local series ID is authoritative; provider codes can be shared.
+    with database.connect() as con:
+        exact = con.execute("SELECT series_id, provider FROM series WHERE lower(series_id)=lower(?)", [identifier]).fetchall()
+        registered = con.execute("SELECT series_id, provider FROM series WHERE lower(provider_code)=lower(?) OR lower(json_extract_string(metadata, '$.isin'))=lower(?)", [identifier, identifier]).fetchall()
+    if len(exact) > 1:
+        raise ValueError("Ambiguous series ID: " + ", ".join(sorted(row[0] for row in exact)))
+    if exact:
+        if provider and exact[0][1] != provider:
+            raise ValueError("The series does not belong to the requested provider")
+        series_id = exact[0][0]
+    else:
+        catalog = search_catalog()
+        matches = catalog[(catalog['series_id'].str.lower() == identifier.lower()) | (catalog['provider_code'].str.lower() == identifier.lower())]
+        choices = {sid: source for sid, source in registered if provider is None or source == provider}
+        for item in matches.itertuples():
+            if provider is None or item.provider == provider:
+                choices.setdefault(item.series_id, item.provider)
+        if len(choices) > 1:
+            raise ValueError("Ambiguous identifier; specify an exact series ID: " + ", ".join(sorted(choices)))
+        if choices:
+            if provider is None and re.fullmatch(r'[A-Za-z][A-Za-z0-9]{0,9}', identifier) and next(iter(choices.values())) == 'ssga':
+                openfigi.unique_us_etf_ticker(identifier.upper(), _request)
+            series_id = next(iter(choices))
+            if not any(row[0] == series_id for row in registered):
+                register_catalog(series_id)
+        else:
+            ticker = identifier.upper()
+            if re.fullmatch(r'[A-Z]{2}[A-Z0-9]{9}[0-9]', ticker):
+                if provider not in (None, 'ssga'):
+                    raise LookupError("ISIN discovery is currently supported only for State Street NAV")
+                ticker = openfigi.us_etf_ticker(ticker, _request)
+                # A mapped ticker can already be registered, and must not create a duplicate.
+                return ensure(ticker, provider=provider or 'ssga', full=full)
+            if provider not in (None, 'ssga') or not re.fullmatch(r'[A-Z][A-Z0-9]{0,9}', ticker):
+                raise LookupError("Instrument not found among supported providers")
+            if provider is None:
+                openfigi.unique_us_etf_ticker(ticker, _request)
+            series_id = 'SSGA_' + ticker + '_NAV'
+            try:
+                register_ssga_nav(series_id, ticker)
+            except RuntimeError as exc:
+                if str(exc) == 'Provider HTTP error 404':
+                    raise LookupError("ETF not found at State Street") from None
+                raise
+    info = metadata(series_id)
+    table, day, value = ('prices', 'session_date', 'close') if info['kind'] == 'market' else ('observations', 'observation_date', 'value')
+    with database.connect() as con:
+        initial = con.execute(f"SELECT 1 FROM {table} WHERE series_id = ? AND {value} IS NOT NULL LIMIT 1", [series_id]).fetchone() is None
+    result = sync(series_id, full=full or initial)[0]
+    if result['status'] != 'success':
+        raise RuntimeError(f"Synchronization failed for {series_id}: {result.get('error', 'unknown error')}")
+    with database.connect() as con:
+        first, last, count = con.execute(f"""SELECT min({day}), max({day}), count(*) FROM (
+            SELECT {day}, {value} FROM {table} WHERE series_id = ?
+            QUALIFY row_number() OVER (PARTITION BY {day} ORDER BY fetched_at DESC, id DESC) = 1
+        ) WHERE {value} IS NOT NULL""", [series_id]).fetchone()
+    if not count:
+        raise RuntimeError(f"No observations downloaded for {series_id}")
+    return {'series_id': series_id, 'provider': info['provider'], 'provider_code': info['provider_code'],
+            'kind': info['kind'], 'value_kind': info['value_kind'], 'unit': info['unit'],
+            'currency': info['currency'], 'adjustment': info['adjustment'],
+            'first_date': first.isoformat(), 'last_date': last.isoformat(), 'observations': count, 'sync': result}
 
 
 def register_series(series_id, name, provider, provider_code, frequency, unit, metadata=None):
