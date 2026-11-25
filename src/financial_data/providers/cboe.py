@@ -1,8 +1,9 @@
 """Daily closing levels for selected Cboe volatility indices."""
 
 import csv
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from io import StringIO
+from zoneinfo import ZoneInfo
 
 
 _COLUMNS = {"VIX": "CLOSE", "VIX3M": "CLOSE", "VIX9D": "CLOSE", "VVIX": "VVIX"}
@@ -35,6 +36,7 @@ _PC_NAMES = {'TOTAL': 'TOTAL PUT/CALL RATIO', 'INDEX': 'INDEX PUT/CALL RATIO',
              'EQUITY': 'EQUITY PUT/CALL RATIO', 'ETP': 'EXCHANGE TRADED PRODUCTS PUT/CALL RATIO',
              'SPX': 'SPX + SPXW + SPXO PUT/CALL RATIO'}
 _PC_ROOT = 'https://cdn.cboe.com/resources/options/volume_and_call_put_ratios/'
+_PC_DAILY_START = '2019-10-07'
 
 
 def fetch_put_call(code, start, request):
@@ -79,28 +81,42 @@ def fetch_put_call(code, start, request):
             observations.append({'observation_date': day, 'value': value, 'status': filename})
         if not found:
             raise ValueError('Cboe put/call archive has no dated rows')
+    coverage = 'archives through 2019-10-04'
     if code != 'SPX':
-        from datetime import timedelta
-        from zoneinfo import ZoneInfo
         latest_closed_day = datetime.now(ZoneInfo('America/New_York')).date() - timedelta(days=1)
-        for offset in range(7):
-            day = (latest_closed_day - timedelta(days=offset)).isoformat()
-            item = fetch_put_call_day(code, day, request)
-            if item is not None:
-                if not start or day >= start:
-                    observations.append(item)
-                break
+        if start and start >= _PC_DAILY_START:
+            observations.extend(fetch_put_call_range(code, date.fromisoformat(start), latest_closed_day, request))
+            coverage = 'dated Cboe pages from the last stored period; no calendar completeness guarantee'
         else:
-            raise ValueError('No recent closed Cboe session found')
+            for offset in range(7):
+                day = (latest_closed_day - timedelta(days=offset)).isoformat()
+                item = fetch_put_call_day(code, day, request)
+                if item is not None:
+                    observations.append(item)
+                    break
+            else:
+                raise ValueError('No recent closed Cboe session found')
+            coverage += '; recent days only when collected or explicitly backfilled'
     return {'frequency': 'D', 'unit': 'put volume / call volume', 'observations': observations,
-            'quality': {'missing_ratio_rows': missing,
-                        'coverage': 'archives through 2019-10-04; recent days only when collected or explicitly backfilled'}}
+            'quality': {'missing_ratio_rows': missing, 'coverage': coverage}}
+
+
+def fetch_put_call_range(code, first, last, request):
+    """Read dated weekday pages, with holidays determined by Cboe's response."""
+    observations = []
+    day = first
+    while day <= last:
+        if day.weekday() < 5:
+            item = fetch_put_call_day(code, day.isoformat(), request)
+            if item is not None:
+                observations.append(item)
+        day += timedelta(days=1)
+    return observations
 
 
 def fetch_put_call_day(code, day, request):
     """Read one closed session from Cboe's dated daily statistics page."""
     import re
-    from datetime import date
     if code not in _PC_NAMES:
         raise ValueError('Unsupported Cboe put/call ratio')
     day = date.fromisoformat(day).isoformat()

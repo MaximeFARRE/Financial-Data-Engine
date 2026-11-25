@@ -1,4 +1,5 @@
 import importlib
+from datetime import datetime
 import pytest
 import financial_data as fd
 from financial_data.providers import cboe, cnn
@@ -37,6 +38,26 @@ def test_cboe_daily_checks_session_date():
     assert cboe.fetch_put_call_day('TOTAL', '2026-11-21', lambda _: b'{"selectedDate":"2026-11-21","optionsData":null}') is None
     with pytest.raises(ValueError, match='date'):
         cboe.fetch_put_call_day('TOTAL', '2026-11-19', lambda _: page)
+
+
+def test_cboe_incremental_sync_catches_up_closed_sessions(monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 24, 5, tzinfo=tz)
+
+    monkeypatch.setattr(cboe, 'datetime', FixedDatetime)
+    days = []
+
+    def request(url):
+        assert '?dt=' in url
+        day = url.split('=')[-1]
+        days.append(day)
+        return ('{"selectedDate":"'+day+'","optionsData":{"name":"TOTAL PUT/CALL RATIO","value":"1.13"}}').encode()
+
+    result = cboe.fetch_put_call('TOTAL', '2026-11-19', request)
+    assert days == ['2026-11-19', '2026-11-20', '2026-11-23']
+    assert [row['observation_date'] for row in result['observations']] == days
 
 
 def test_cnn_sync_idempotent_and_failure_atomic(tmp_path, monkeypatch):

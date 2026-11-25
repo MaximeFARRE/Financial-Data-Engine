@@ -1,6 +1,6 @@
 """Explicit per-series synchronization with bounded retries and transactional writes."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import time
 import os
@@ -453,7 +453,6 @@ def register_cboe_put_call(series_id, code):
 
 def backfill_cboe_put_call(series_id, start, end):
     """Explicitly retrieve dated Cboe daily pages, one request per calendar day."""
-    from datetime import date
     from zoneinfo import ZoneInfo
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
@@ -465,14 +464,7 @@ def backfill_cboe_put_call(series_id, start, end):
     if info['provider'] != 'cboe_put_call' or info['provider_code'] == 'SPX':
         raise ValueError('Backfill requires a supported Cboe total, index, equity or ETP ratio')
     started = datetime.now(timezone.utc)
-    rows, day = [], first
-    while day <= last:
-        # Closed weekends are not requested; holidays are checked against the source.
-        if day.weekday() < 5:
-            item = cboe.fetch_put_call_day(info['provider_code'], day.isoformat(), _request)
-            if item is not None:
-                rows.append(item)
-        day += timedelta(days=1)
+    rows = cboe.fetch_put_call_range(info['provider_code'], first, last, _request)
     quality = validate.observations(rows)
     quality['coverage'] = 'explicit Cboe daily-page date range; no calendar completeness guarantee'
     fetched = datetime.now(timezone.utc)
@@ -512,8 +504,27 @@ def insee_dimensions(dataset):
     return insee.dimensions(dataset, _request)
 
 
-def sync(series=None, full=False):
-    """Sync each registered series independently; return one result per series."""
+def sync(series=None, full=False, *, due_only=False):
+    """Sync selected series, or all registered series. Optionally check only due series."""
+    if full and due_only:
+        raise ValueError("full and due_only cannot be combined")
+    with database.sync_lock():
+        return _sync(series, full, due_only)
+
+
+def _series_due(frequency, status, finished, today):
+    # Observation frequency differs from publication timing. Check slow releases weekly.
+    days = 7 if frequency in ("M", "Q", "S", "A", "SA") else 1
+    return status != "success" or finished is None or (today - finished.astimezone().date()).days >= days
+
+
+def _window(rows, field, start, end):
+    return [row for row in rows if (not start or start <= row[field]) and row[field] <= end]
+
+
+def _sync(series, full, due_only):
+    today = date.today()
+    end = today.isoformat()
     if series is None:
         with database.connect() as con:
             series = [row[0] for row in con.execute("SELECT series_id FROM series ORDER BY series_id").fetchall()]
@@ -524,6 +535,12 @@ def sync(series=None, full=False):
     series = list(series)
     if not series or any(not isinstance(item, str) or not item for item in series) or len(set(series)) != len(series):
         raise ValueError("Provide a non-empty list of distinct series identifiers")
+    if due_only:
+        recent = {
+            series_id for series_id, frequency, status, finished in database.latest_syncs()
+            if not _series_due(frequency, status, finished, today)
+        }
+        series = [series_id for series_id in series if series_id not in recent]
     results = []
     shared_responses = {}
     def request_shared(url):
@@ -538,6 +555,8 @@ def sync(series=None, full=False):
             provider = info["provider"]
             if provider not in PROVIDERS:
                 raise ValueError("Unsupported provider")
+            last = None if full else database.latest_data_date(series_id, info["kind"], today)
+            start = last.isoformat() if last else None
             if provider in ("alpha_vantage", "stooq", "cboe", "ssga"):
                 expected = {"alpha_vantage": "raw", "stooq": "unknown", "cboe": "not applicable", "ssga": "unadjusted NAV"}[provider]
                 if info["kind"] != "market" or info["frequency"] != "D" or info["adjustment"] != expected:
@@ -545,18 +564,20 @@ def sync(series=None, full=False):
                 if provider == "alpha_vantage":
                     data = alpha_vantage.fetch(info["provider_code"], full, _request)
                 else:
-                    with database.connect() as con:
-                        last = con.execute("SELECT max(session_date) FROM prices WHERE series_id = ?", [series_id]).fetchone()[0]
-                    start = (last - timedelta(days=90)).isoformat() if last and not full else None
                     data = PROVIDERS[provider](info["provider_code"], start, _request)
                 if provider == "ssga" and data['definition'] != (info['metadata'] or {}).get('source_definition'):
                     raise ValueError('State Street fund definition changed; review before syncing')
                 quality = validate.prices(data["prices"])
+                if provider == "alpha_vantage" and start and data["prices"]:
+                    earliest = min(row["session_date"] for row in data["prices"])
+                    if earliest > start:
+                        raise ValueError("Alpha Vantage compact history does not reach the last stored date; use full=True if your plan supports it")
                 if provider == 'ssga':
                     quality.update(data['quality'])
                 quality["adjustment"] = expected
                 fetched = datetime.now(timezone.utc)
-                records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in data["prices"]]
+                rows = _window(data["prices"], "session_date", start, end)
+                records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in rows]
                 log = dict(series_id=series_id, provider=provider, started_at=started, finished_at=fetched,
                            status="success", last_date=max((row["session_date"] for row in records), default=None), quality=quality)
                 counts = database.write_price_sync(records, log)
@@ -564,10 +585,6 @@ def sync(series=None, full=False):
                 continue
             if info["kind"] != "macro":
                 raise ValueError("Series is not supported by these macro providers")
-            with database.connect() as con:
-                last = con.execute("SELECT max(observation_date) FROM observations WHERE series_id = ?", [series_id]).fetchone()[0]
-            # A bounded overlap catches recent revisions; full=True checks older history.
-            start = (last - timedelta(days=90)).isoformat() if last and not full else None
             request = request_shared if provider in ("ny_fed", "treasury_yields", "ken_french", "cboe_put_call", "pink_sheet") else _request
             data = PROVIDERS[provider](info["provider_code"], start, request)
             if data["frequency"] != info["frequency"]:
@@ -581,12 +598,13 @@ def sync(series=None, full=False):
             elif data["unit"] != info["unit"]:
                 raise ValueError("Provider frequency or unit differs from registered definition")
             quality = validate.observations(data["observations"])
+            rows = _window(data["observations"], "observation_date", start, end)
             if provider in ('cboe_put_call', 'cnn_mirror'):
                 quality.update(data['quality'])
             if provider in ("dbnomics", "world_bank") and (info["metadata"] or {}).get("unit_verification") == "caller":
                 quality["unit"] = "provided by caller; not independently verified"
             fetched = datetime.now(timezone.utc)
-            records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in data["observations"]]
+            records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in rows]
             last_date = max((row["observation_date"] for row in records), default=None)
             log = dict(series_id=series_id, provider=provider, started_at=started, finished_at=fetched,
                        status="success", last_date=last_date, quality=quality)

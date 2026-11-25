@@ -1,11 +1,13 @@
 import importlib
 import json
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 import duckdb
 import pytest
 
 import financial_data as fd
+from financial_data import database
 from financial_data.database import database_path
 from financial_data.providers import ecb, fred
 
@@ -135,8 +137,9 @@ def test_sync_idempotence_revisions_errors_and_full(setup, monkeypatch):
     first = fd.sync(["CPI", "EURUSD"])
     assert [x["rows_new"] for x in first] == [1, 2]
     repeat = fd.sync(["CPI", "EURUSD"])
-    assert [x["rows_ignored"] for x in repeat] == [1, 2]
-    assert any("observation_start=2023-10-03" in u for u in state["urls"])
+    assert [x["rows_ignored"] for x in repeat] == [1, 1]
+    assert any("observation_start=2024-01-01" in u for u in state["urls"])
+    assert any("startPeriod=2024-02-01" in u for u in state["urls"])
     state["value"] = 101
     assert fd.sync("CPI")[0]["rows_modified"] == 1
     assert fd.get("CPI").iloc[0] == 101
@@ -149,6 +152,54 @@ def test_sync_idempotence_revisions_errors_and_full(setup, monkeypatch):
     with duckdb.connect(str(database_path()), read_only=True) as con:
         assert con.execute("SELECT count(*) FROM observations WHERE series_id='CPI'").fetchone()[0] == 2
     assert len(fd.status()) == 6
+
+
+def test_due_sync_uses_last_attempt_and_manual_sync_bypasses_cadence(setup, monkeypatch):
+    fd.register_series("DAILY", "Daily", "fred", "DLY", "D", "Index")
+    fd.register_series("FAILED", "Failed", "fred", "ERR", "M", "Index")
+    for series_id, age, status in [
+        ("DAILY", 1, "success"), ("CPI", 6, "success"), ("EURUSD", 7, "success"),
+        ("FAILED", 2, "success"), ("FAILED", 1, "error"),
+    ]:
+        when = datetime.now().astimezone() - timedelta(days=age)
+        database.write_log(dict(series_id=series_id, status=status, started_at=when, finished_at=when))
+
+    def data(code, start, request):
+        frequency = "D" if code == "DLY" else "M"
+        unit = "USD" if code.startswith("EXR/") else "Index"
+        return {"frequency": frequency, "unit": unit, "observations": []}
+
+    monkeypatch.setitem(sync_module.PROVIDERS, "fred", data)
+    monkeypatch.setitem(sync_module.PROVIDERS, "ecb", data)
+    assert [row["series_id"] for row in fd.sync(due_only=True)] == ["DAILY", "EURUSD", "FAILED"]
+    assert fd.sync(due_only=True) == []
+    assert all(row["status"] == "success" for row in fd.sync())
+    with database.sync_lock(), pytest.raises(RuntimeError, match="sync lock"):
+        fd.sync()
+
+
+def test_incremental_window_handles_delayed_release_and_rejects_future_dates(setup, monkeypatch):
+    start = "2024-01-01"
+    database.write_observations([
+        dict(series_id="CPI", observation_date=start, value=1, fetched_at=datetime(2024, 2, 1, tzinfo=timezone.utc)),
+        dict(series_id="CPI", observation_date="2024-02-01", value=None, fetched_at=datetime(2024, 2, 1, tzinfo=timezone.utc)),
+    ])
+    future = (date.today() + timedelta(days=1)).isoformat()
+
+    def data(code, since, request):
+        assert code == "CPI" and since == start
+        return {"frequency": "M", "unit": "Index", "observations": [
+            {"observation_date": "2023-12-01", "value": -1},
+            {"observation_date": start, "value": 2},
+            {"observation_date": "2024-02-01", "value": 3},
+            {"observation_date": "2024-04-01", "value": 4},
+            {"observation_date": future, "value": 99},
+        ]}
+
+    monkeypatch.setitem(sync_module.PROVIDERS, "fred", data)
+    result = fd.sync("CPI")[0]
+    assert (result["rows_new"], result["rows_modified"]) == (1, 2)
+    assert fd.get("CPI").tolist() == [2, 3, 4]
 
 
 def test_metadata_mismatch_and_secret_redaction(setup, monkeypatch):
@@ -186,6 +237,9 @@ def test_cli_init_status_and_failed_sync(tmp_path):
     assert init.returncode == 0
     status = subprocess.run(command + ["status"], env=env, text=True, capture_output=True)
     assert status.returncode == 0
+    for args in (["sync"], ["sync", "--due"]):
+        empty = subprocess.run(command + args, env=env, text=True, capture_output=True)
+        assert empty.returncode == 0 and json.loads(empty.stdout) == []
     failed = subprocess.run(command + ["sync", "UNKNOWN"], env=env, text=True, capture_output=True)
     assert failed.returncode == 1
     assert '"status": "error"' in failed.stdout

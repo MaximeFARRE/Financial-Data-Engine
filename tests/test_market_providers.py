@@ -42,7 +42,7 @@ def test_sync_idempotence_corrections_and_missing_sessions(db, monkeypatch):
     fd.register_stooq_series('A', 'Asset', 'aapl.us', 'USD')
     fd.register_cboe_series('VIX', 'VIX')
     assert [r['rows_new'] for r in fd.sync(['A', 'VIX'])] == [2, 1]
-    assert [r['rows_ignored'] for r in fd.sync(['A', 'VIX'])] == [2, 1]
+    assert [r['rows_ignored'] for r in fd.sync(['A', 'VIX'])] == [1, 1]
     assert list(fd.get('A').index.day) == [5, 8]
     assert pd.isna(fd.get_prices('A')['volume'].iloc[1])
     assert pd.isna(fd.get_prices('VIX')['open'].iloc[0])

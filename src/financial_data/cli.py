@@ -13,9 +13,11 @@ def main():
     commands.add_parser("status")
     reference = commands.add_parser("indicators", help="Show indicator signatures and formulas as JSON")
     reference.add_argument("name", nargs="?", help="Public function name (omit to list all)")
-    run = commands.add_parser("sync")
-    run.add_argument("series", nargs="+")
-    run.add_argument("--full", action="store_true")
+    run = commands.add_parser("sync", help="Refresh registered series")
+    run.add_argument("series", nargs="*", help="Series IDs (omit to refresh all)")
+    mode = run.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true", help="Read the available history")
+    mode.add_argument("--due", action="store_true", help="Refresh only series due for a check")
     args = parser.parse_args()
     if args.command == "init":
         print(init())
@@ -28,7 +30,10 @@ def main():
             reference.error(error.args[0])
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        result = sync(args.series, full=args.full)
+        try:
+            result = sync(args.series or None, full=args.full, due_only=args.due)
+        except (RuntimeError, FileNotFoundError) as error:
+            parser.exit(1, f"financial-data sync: {error}\n")
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if any(row["status"] == "error" for row in result):
             return 1

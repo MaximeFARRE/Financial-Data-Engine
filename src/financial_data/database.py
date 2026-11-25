@@ -1,6 +1,7 @@
 """Explicit local database initialization and small internal persistence helpers."""
 
 import json
+from contextlib import contextmanager
 from datetime import date
 import os
 from pathlib import Path
@@ -32,6 +33,45 @@ def connect():
         con.close()
         raise
     return con
+
+
+@contextmanager
+def sync_lock():
+    """Claim one sync run per database without holding a DuckDB write connection."""
+    path = database_path()
+    if not path.is_file():
+        raise FileNotFoundError(f"Database not initialized: {path}. Call financial_data.init() first.")
+    # The OS releases the lock when the file closes, even if the process exits.
+    with path.with_name(f"{path.name}.sync.lock").open("ab") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise RuntimeError("Could not acquire the sync lock for this database") from error
+        yield
+
+
+def latest_syncs():
+    """Return the last recorded sync attempt for every registered series."""
+    with connect() as con:
+        return con.execute("""SELECT s.series_id, s.frequency, l.status, l.finished_at
+            FROM series s LEFT JOIN (
+                SELECT series_id, status, finished_at FROM sync_logs
+                QUALIFY row_number() OVER (PARTITION BY series_id ORDER BY started_at DESC) = 1
+            ) l ON s.series_id = l.series_id ORDER BY s.series_id""").fetchall()
+
+
+def latest_data_date(series_id, kind, through):
+    with connect() as con:
+        if kind == "market":
+            return con.execute("""SELECT max(session_date) FROM prices
+                WHERE series_id = ? AND session_date <= ?""", [series_id, through]).fetchone()[0]
+        return con.execute("""SELECT max(observation_date) FROM observations
+            WHERE series_id = ? AND value IS NOT NULL AND observation_date <= ?""", [series_id, through]).fetchone()[0]
 
 
 def init():

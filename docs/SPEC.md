@@ -157,7 +157,7 @@ Ordre de priorité suggéré : **FRED** (avec vintages ALFRED lorsque l'accès l
 - Variables d'environnement pour les secrets (`FRED_API_KEY`, autres seulement lorsque nécessaires) ; `.env` facultatif et exclu de Git.
 - Interface CLI visée, développée progressivement : `financial-data init`, `financial-data sync`, `financial-data status`.
 - **Init explicite**, lecture pure sans création/migration implicite. Un seul writer ; sauvegardes cohérentes via fonctionnalité compatible DuckDB ou copie hors écriture.
-- Pas de scheduler interne en V1 : un cron, launchd ou Planificateur Windows pourra appeler la commande de sync.
+- `financial-data sync` et `fd.sync()` actualisent toutes les séries enregistrées par défaut. Un planificateur externe appelle `financial-data sync --due` chaque jour. Le dernier passage journalisé détermine l'éligibilité selon la fréquence, avec une cadence de sept jours pour les séries mensuelles, trimestrielles, semestrielles et annuelles. Un verrou local évite le chevauchement entre deux appels de synchronisation.
 
 ## 9. Critères d'acceptation métier
 

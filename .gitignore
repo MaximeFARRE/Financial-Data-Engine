@@ -18,6 +18,7 @@ dist/
 # Données et sauvegardes (ne jamais publier les données tierces)
 *.duckdb
 *.duckdb.wal
+*.duckdb.sync.lock
 *.parquet
 *.csv
 !src/financial_data/catalog.csv

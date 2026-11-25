@@ -74,11 +74,11 @@ def test_vintage_provider_query(db, monkeypatch):
 
 def test_prices_sync_and_correction(db, monkeypatch):
     monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", "secret")
-    state = {"close": "10"}
+    state = {"close": "10", "day": "2024-01-05"}
     def request(url):
         assert "outputsize=compact" in url
         return json.dumps({"Meta Data": {"2. Symbol": "ABC"}, "Time Series (Daily)": {
-            "2024-01-05": {"1. open": "10", "2. high": "12", "3. low": "9", "4. close": state["close"], "5. volume": "100"}}}).encode()
+            state["day"]: {"1. open": "10", "2. high": "12", "3. low": "9", "4. close": state["close"], "5. volume": "100"}}}).encode()
     monkeypatch.setattr(sync_module, "_request", request)
     assert fd.sync("ABC")[0]["rows_new"] == 1
     assert fd.sync("ABC")[0]["rows_ignored"] == 1
@@ -89,6 +89,10 @@ def test_prices_sync_and_correction(db, monkeypatch):
     state["close"] = "15"
     assert fd.sync("ABC")[0]["status"] == "error"
     assert fd.get("ABC").iloc[0] == 11
+    state.update(close="11", day="2024-07-05")
+    result = fd.sync("ABC")[0]
+    assert result["status"] == "error" and "does not reach the last stored date" in result["error"]
+    assert fd.get("ABC").tolist() == [11]
 
 
 def test_prices_error_response(monkeypatch):
