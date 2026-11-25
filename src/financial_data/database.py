@@ -157,6 +157,13 @@ def _write_versions(table, fields, records, kind, log=None):
         con.execute("BEGIN TRANSACTION")
         try:
             counts = {"rows_new": 0, "rows_modified": 0, "rows_ignored": 0}
+            # Provider batches normally contain one row per series and date. Process
+            # those as a set; preserve sequential version semantics for duplicates.
+            if records and _write_unique_batch(con, table, fields, records, kind, counts):
+                if log is not None:
+                    _insert_log(con, {**log, **counts})
+                con.execute("COMMIT")
+                return counts
             for record in records:
                 values = [record.get(field) for field in fields]
                 if record.get("fetched_at") is None:
@@ -187,6 +194,44 @@ def _write_versions(table, fields, records, kind, log=None):
         except Exception:
             con.execute("ROLLBACK")
             raise
+
+
+def _write_unique_batch(con, table, fields, records, kind, counts):
+    """Write unique series/date batches with the same checks as individual rows."""
+    import pandas as pd
+
+    columns = (*fields, "fetched_at")
+    frame = pd.DataFrame([{field: row.get(field) for field in columns} for row in records], dtype=object)
+    con.register("batch_input", frame)
+    # Cast before checking duplicates and equality, as the row-by-row path does.
+    types = {row[1]: row[2] for row in con.execute(f"PRAGMA table_info('{table}')").fetchall()}
+    casts = ", ".join(f'CAST("{col}" AS {types[col]}) AS "{col}"' for col in columns)
+    con.execute(f"CREATE TEMP TABLE batch_rows AS SELECT {casts} FROM batch_input")
+    date_field = fields[1]
+    if con.execute(f"SELECT 1 FROM batch_rows GROUP BY series_id, {date_field} HAVING count(*) > 1 LIMIT 1").fetchone():
+        return False
+    if con.execute("SELECT 1 FROM batch_rows WHERE fetched_at IS NULL LIMIT 1").fetchone():
+        raise ValueError("fetched_at is required")
+    if con.execute("SELECT 1 FROM batch_rows b LEFT JOIN series s USING (series_id) WHERE s.series_id IS NULL OR s.kind <> ? LIMIT 1", [kind]).fetchone():
+        raise ValueError("Unknown series or incorrect kind")
+    equality = " AND ".join(f'b."{col}" IS NOT DISTINCT FROM old."{col}"' for col in fields[2:])
+    con.execute(f"""CREATE TEMP TABLE batch_classified AS
+        SELECT b.*, old.id IS NOT NULL AS existed,
+               old.id IS NOT NULL AND ({equality}) AS unchanged,
+               old.fetched_at AS previous_fetch
+        FROM batch_rows b LEFT JOIN (
+            SELECT * FROM {table} WHERE series_id IN (SELECT DISTINCT series_id FROM batch_rows)
+            QUALIFY row_number() OVER (PARTITION BY series_id, {date_field} ORDER BY fetched_at DESC, id DESC) = 1
+        ) old ON b.series_id = old.series_id AND b.{date_field} = old.{date_field}""")
+    if con.execute("SELECT 1 FROM batch_classified WHERE existed AND NOT unchanged AND fetched_at <= previous_fetch LIMIT 1").fetchone():
+        raise ValueError("Changed versions require a later fetched_at")
+    new, modified, ignored = con.execute("""SELECT count(*) FILTER (WHERE NOT existed),
+        count(*) FILTER (WHERE existed AND NOT unchanged), count(*) FILTER (WHERE unchanged)
+        FROM batch_classified""").fetchone()
+    counts.update(rows_new=new, rows_modified=modified, rows_ignored=ignored)
+    names = ", ".join('"' + col + '"' for col in columns)
+    con.execute(f"INSERT INTO {table} ({names}) SELECT {names} FROM batch_classified WHERE NOT unchanged")
+    return True
 
 
 def _insert_log(con, log):
