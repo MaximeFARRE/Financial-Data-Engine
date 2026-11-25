@@ -2,7 +2,7 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED public/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE, connecteur EIA à confirmer avec une clé personnelle, clichés historiques FRED à date exacte, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage, Stooq, indices Cboe, diagnostic `health()` et indicateurs simples. Les intégrations réseau avec clé (`FRED_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `EIA_API_KEY`) restent à vérifier avec des clés personnelles.
+> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE, connecteur EIA à confirmer avec une clé personnelle, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage, Stooq, indices Cboe, diagnostic `health()` et indicateurs simples. Les intégrations réseau `ALPHA_VANTAGE_API_KEY` et `EIA_API_KEY` restent à vérifier avec des clés personnelles.
 
 ## Objectifs
 - Centraliser des **séries macro** (inflation, taux, emploi, crédit, etc.) et des **marchés** (indices, ETF, actions, obligations, changes, matières premières, etc.).
