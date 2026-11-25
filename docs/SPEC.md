@@ -46,6 +46,8 @@ fd.status()
 - CNN Fear & Greed est fourni par un miroir tiers dont la provenance change en 2021 ; les ratios put/call Cboe concernent les volumes. Les archives Cboe sont figées en 2019 et les jours ultérieurs doivent être collectés ou demandés explicitement ; aucun historique point-in-time n'est supposé.
 - Le catalogue inclut courbes BCE, taux et volumes de crédit, macro Eurostat, spreads FRED et prix mensuels de matières premières de la Banque mondiale. Les spreads FRED sont accessibles via le CSV public ; leur accès par l’API avec clé reste à vérifier ; le connecteur Pink Sheet refuse une colonne signalée incohérente par le classeur source.
 
+- Les indices Total Return quotidiens MSCI, STOXX, Euronext et le S&P 500 via StockQuote conservent leur source, leur devise et leur variante nette ou brute lorsqu’elle est connue. Euronext ne fournit que deux ans glissants ; StockQuote est un miroir tiers. Les périodes avant la première observation ne sont pas reconstruites.
+
 ## 3. Stockage — 5 tables initiales (DuckDB)
 
 L'objectif est **cinq tables**, pas une table par indicateur ou fournisseur. Un modèle relationnel minimal suffit ; les colonnes listées sont des **champs conceptuels**, Codex doit fixer des types et contraintes cohérents.

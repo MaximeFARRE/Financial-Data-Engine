@@ -10,12 +10,16 @@ import pandas as pd
 
 from . import database, validate
 from .api import metadata, search_catalog
-from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, eurostat, frankfurter, fred, insee, ken_french, ny_fed, pink_sheet, ssga, stooq, treasury_fiscal, treasury_yields, world_bank
+from .providers import alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat, frankfurter, fred, insee, ken_french, msci, ny_fed, pink_sheet, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank
 
 PROVIDERS = {"fred": fred.fetch, "ecb": ecb.fetch, "bis": bis.fetch, "eia": eia.fetch, "insee": insee.fetch, "ken_french": ken_french.fetch, "alpha_vantage": alpha_vantage.fetch, "dbnomics": dbnomics.fetch, "stooq": stooq.fetch, "ssga": ssga.fetch, "cboe": cboe.fetch, "world_bank": world_bank.fetch, "treasury_fiscal": treasury_fiscal.fetch, "treasury_yields": treasury_yields.fetch, "eurostat": eurostat.fetch, "ny_fed": ny_fed.fetch, "frankfurter": frankfurter.fetch}
 PROVIDERS.update({'cnn_mirror': cnn.fetch, 'cboe_put_call': cboe.fetch_put_call})
 PROVIDERS['pink_sheet'] = pink_sheet.fetch
 PROVIDERS['fred_public'] = fred.fetch_public
+PROVIDERS['euronext'] = euronext.fetch
+PROVIDERS['msci'] = msci.fetch
+PROVIDERS['stockquote'] = stockquote.fetch
+PROVIDERS['stoxx'] = stoxx.fetch
 _last_request = 0.0
 
 
@@ -114,6 +118,54 @@ def register_catalog(series_id):
                     item.frequency, item.unit, metadata=details)
 
 
+
+
+def register_stoxx_index(series_id, provider_code):
+    """Register a verified STOXX net total return index."""
+    if not isinstance(series_id, str) or not series_id.strip() or provider_code not in stoxx.INDICES:
+        raise ValueError("A series id and supported STOXX index are required")
+    name, isin = stoxx.INDICES[provider_code]
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="stoxx",
+        provider_code=provider_code, frequency="D", unit="index points", currency="EUR",
+        value_kind="index level", adjustment="net total return",
+        metadata={"source_url": "https://stoxx.com/index/" + provider_code + "/", "isin": isin,
+                  "publication_time": "unknown"}))
+
+
+def register_sp500_total_return(series_id="SP500_TOTAL_RETURN"):
+    """Register the S&P 500 total-return index via the StockQuote mirror."""
+    if not isinstance(series_id, str) or not series_id.strip():
+        raise ValueError("A series identifier is required")
+    database.write_series(dict(series_id=series_id, name="S&P 500 Total Return", kind="macro",
+        provider="stockquote", provider_code="^SP500TR", frequency="D", unit="index points", currency="USD",
+        value_kind="index level", adjustment="total return",
+        metadata={"source_url": "https://www.stockquote.io/stocks/%5ESP500TR/history",
+                  "source_type": "third-party mirror", "publication_time": "unknown"}))
+
+
+def register_msci_index(series_id, name, index_code, variant="NETR", currency="USD"):
+    """Register an MSCI total-return index after validating its response."""
+    if not all(isinstance(item, str) and item.strip() for item in (series_id, name, index_code, variant, currency)):
+        raise ValueError("MSCI index metadata is required")
+    code = "/".join((index_code, variant, currency))
+    data = msci.fetch(code, None, _request)
+    validate.observations(data["observations"])
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="msci",
+        provider_code=code, frequency="D", unit="index points", currency=currency,
+        value_kind="index level", adjustment={"NETR": "net total return", "GRTR": "gross total return"}[variant],
+        metadata={"source_url": "https://www.msci.com/indexes", "publication_time": "unknown"}))
+
+
+def register_euronext_index(series_id, provider_code):
+    """Register a verified Euronext gross or net total return index."""
+    if not isinstance(series_id, str) or not series_id.strip() or provider_code not in euronext.INDICES:
+        raise ValueError("A series id and supported Euronext total return index are required")
+    name, adjustment = euronext.INDICES[provider_code]
+    database.write_series(dict(series_id=series_id, name=name, kind="macro", provider="euronext",
+        provider_code=provider_code, frequency="D", unit="index points", currency="EUR",
+        value_kind="index level", adjustment=adjustment,
+        metadata={"source_url": "https://live.euronext.com/en/product/indices/" + provider_code,
+                  "history": "rolling two-year download", "publication_time": "unknown"}))
 
 
 def register_fred_public(series_id, provider_code):
