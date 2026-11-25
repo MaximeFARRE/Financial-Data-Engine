@@ -2,7 +2,7 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE/EIA, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage, Stooq, indices Cboe, diagnostic `health()` et indicateurs simples. Seul `ALPHA_VANTAGE_API_KEY` reste à vérifier avec une clé personnelle.
+> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE/EIA, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
 
 ## Objectifs
 - Centraliser des **séries macro** (inflation, taux, emploi, crédit, etc.) et des **marchés** (indices, ETF, actions, obligations, changes, matières premières, etc.).
@@ -355,7 +355,7 @@ ibm_sma = fd.sma("IBM", 20)
 # ou de disponibilité historique relève explicitement du projet consommateur.
 ```
 
-**Limites :** la base initialisée est vide ; aucun calendrier fiable ou contrôle de continuité n'est fourni. La table des actions n'est pas alimentée. Les métadonnées et droits doivent être vérifiés par l'appelant ; un seul processus doit écrire. Les lectures courantes choisissent la dernière version collectée. La synchronisation ne détecte pas les corrections antérieures à la fenêtre demandée et les prix Alpha Vantage n'ont été testés qu'avec des réponses fictives.
+**Limites :** la base initialisée est vide ; aucun calendrier fiable ou contrôle de continuité n'est fourni. La table des actions n'est alimentée que pour Yahoo Finance (`corporate_actions`), pas pour Alpha Vantage ni Stooq. Les métadonnées et droits doivent être vérifiés par l'appelant ; un seul processus doit écrire. Les lectures courantes choisissent la dernière version collectée. La synchronisation ne détecte pas les corrections antérieures à la fenêtre demandée.
 
 ## Portée volontairement exclue en V1
 Interface web, microservices, PostgreSQL, authentification, cloud de synchronisation, moteur de jobs complexe, ingestion de ticks temps réel, data lake distribué, package de 100 classes.
