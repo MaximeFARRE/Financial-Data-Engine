@@ -93,3 +93,71 @@ def get(series, start=None, end=None, as_of=None):
 def get_prices(series_id, start=None, end=None):
     """Return OHLCV and adjusted close, retaining missing values and native sessions."""
     return _read(series_id, start, end, prices=True)
+
+
+def get_corporate_actions(series_id, start=None, end=None):
+    """Return verified dividends and splits for a market series, ordered by effective date."""
+    info = metadata(series_id)
+    if info["kind"] != "market":
+        raise ValueError(f"Not a market series: {series_id}")
+    sql = """SELECT effective_date, action_type, amount, ratio, currency, source
+        FROM corporate_actions
+        WHERE series_id = ? AND (?::DATE IS NULL OR effective_date >= ?::DATE)
+        AND (?::DATE IS NULL OR effective_date <= ?::DATE)
+        QUALIFY row_number() OVER (PARTITION BY action_type, effective_date, source ORDER BY fetched_at DESC) = 1
+        ORDER BY effective_date, action_type"""
+    with connect() as con:
+        return con.execute(sql, [series_id, start, start, end, end]).fetchdf().set_index("effective_date")
+
+
+def health():
+    """Summarize registered series sync status, staleness and recorded quality issues."""
+    today = date.today()
+    with connect() as con:
+        rows = con.execute("""
+            SELECT s.series_id, s.provider, s.kind, s.frequency,
+                   l.status AS last_sync_status, l.finished_at AS last_sync_at,
+                   coalesce(p.last_date, o.last_date) AS last_data_date,
+                   l.quality, l.error
+            FROM series s
+            LEFT JOIN (
+                SELECT series_id, status, finished_at, quality, error FROM sync_logs
+                QUALIFY row_number() OVER (PARTITION BY series_id ORDER BY started_at DESC) = 1
+            ) l ON s.series_id = l.series_id
+            LEFT JOIN (
+                SELECT series_id, max(session_date) AS last_date FROM prices GROUP BY series_id
+            ) p ON s.series_id = p.series_id AND s.kind = 'market'
+            LEFT JOIN (
+                SELECT series_id, max(observation_date) AS last_date FROM observations WHERE value IS NOT NULL GROUP BY series_id
+            ) o ON s.series_id = o.series_id AND s.kind = 'macro'
+            ORDER BY s.series_id
+        """).fetchall()
+    records = []
+    for sid, provider, kind, freq, sync_status, sync_at, data_date, quality_raw, error in rows:
+        issues = []
+        stale = False
+        if sync_status is None:
+            issues.append("never_synced")
+            stale = True
+        else:
+            if sync_status != "success":
+                issues.append("sync_error")
+            if sync_at is not None:
+                max_age = 45 if freq in ("M", "Q", "S", "SA", "A") else 7
+                if (today - sync_at.astimezone().date()).days > max_age:
+                    stale = True
+                    issues.append("stale")
+        if quality_raw:
+            q = json.loads(quality_raw)
+            for key in ("ohlc_inconsistencies", "large_gaps", "extreme_moves"):
+                if isinstance(q.get(key), dict) and q[key].get("count"):
+                    issues.append(f"{key}={q[key]['count']}")
+            if q.get("missing_values"):
+                issues.append(f"missing_values={q['missing_values']}")
+        records.append({
+            "series_id": sid, "provider": provider, "kind": kind, "frequency": freq,
+            "last_sync_status": sync_status, "last_sync_at": sync_at,
+            "last_data_date": data_date, "stale": stale,
+            "issues": ", ".join(issues), "error": error,
+        })
+    return pd.DataFrame(records)

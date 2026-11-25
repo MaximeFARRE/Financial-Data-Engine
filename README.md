@@ -2,7 +2,7 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : phase 4 en cours.** Lectures locales, synchronisation macro FRED/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE, connecteur EIA à confirmer avec une clé personnelle, clichés historiques FRED à date exacte, cours Alpha Vantage et Stooq, indices Cboe et indicateurs simples. Les intégrations réseau FRED et Alpha Vantage restent également à vérifier avec une clé personnelle.
+> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED public/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE, connecteur EIA à confirmer avec une clé personnelle, clichés historiques FRED à date exacte, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage, Stooq, indices Cboe, diagnostic `health()` et indicateurs simples. Les intégrations réseau avec clé (`FRED_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `EIA_API_KEY`) restent à vérifier avec des clés personnelles.
 
 ## Objectifs
 - Centraliser des **séries macro** (inflation, taux, emploi, crédit, etc.) et des **marchés** (indices, ETF, actions, obligations, changes, matières premières, etc.).
@@ -175,6 +175,7 @@ financial-data sync EURUSD US_CPI   # seulement ces séries
 financial-data sync --due           # seulement les séries dont la vérification est due
 financial-data sync --full EURUSD   # historique disponible de cette série
 financial-data status              # journal des synchronisations
+financial-data health              # état, fraîcheur et anomalies détectées par série
 ```
 
 Depuis un autre projet, appeler `financial_data.sync()` avec le même `FINANCIAL_DATA_HOME` (ou le même emplacement par défaut). Pour un bouton « Actualiser les données », lancer cet appel en arrière-plan et afficher les résultats retournés par série. La CLI renvoie ces résultats en JSON et sort avec le code 1 si une série échoue. Les séries réussies restent enregistrées. Un verrou empêche deux appels à `sync()` de tourner simultanément sur la même base.
@@ -282,7 +283,19 @@ cpi_connu = fd.get("US_CPI", as_of="2020-06-15")
 
 `as_of` accepte une date complète, au niveau du jour seulement. Il ne prend en charge que les clichés FRED téléchargés pour cette date exacte ; une date absente ou une série BCE/de marché provoque une erreur. Le cliché représente l’état selon FRED pour la journée, pas une disponibilité à une heure donnée. ALFRED peut utiliser la date de son fournisseur ou sa propre date de première disponibilité quand la date de publication originale manque ; cette provenance n’est pas vérifiable individuellement ici. La lecture émet donc un avertissement : elle ne garantit pas indépendamment la disponibilité publique historique. Ne pas l'utiliser pour simuler une transaction intrajournalière ou au début de cette journée. Les dates de collecte et de publication ne sont pas confondues. Un cliché déjà stocké ne peut pas être écrasé s'il change côté source. La lecture courante reste distincte des clichés historiques. Les réponses FRED réelles et l'exhaustivité historique dépendent de la source et n'ont pas encore été vérifiées avec une clé valide.
 
-### Cours de marché et calculs
+### Actions et ETF via Yahoo Finance
+
+```python
+fd.register_yahoo_series("IWDA_EUR", "IWDA.AS")
+fd.sync("IWDA_EUR", full=True)
+prices = fd.get_prices("IWDA_EUR")
+actions = fd.get_corporate_actions("IWDA_EUR")
+# ou en un appel : fd.ensure("SPY", provider="yahoo")
+```
+
+Pour les actions et ETF, Yahoo Finance fournit des cours quotidiens `open`, `high`, `low`, `close` **ajustés des splits** (`adjustment="split-adjusted"`), `adjusted_close` ajusté des splits et dividendes, ainsi que les dividendes et splits dans `corporate_actions` (consultables via `fd.get_corporate_actions()`). Les séances intrajournalières non clôturées sont exclues et les éventuelles incohérences OHLC historiques sont signalées dans `quality` sans altérer les données sources.
+
+### Cours de marché Alpha Vantage et calculs
 
 ```python
 fd.register_price_series("IBM", "IBM", "IBM", "USD")

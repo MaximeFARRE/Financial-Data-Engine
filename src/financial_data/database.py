@@ -191,7 +191,7 @@ def write_series(record):
         con.execute("INSERT INTO series VALUES (" + ", ".join("?" for _ in values) + ")", values)
 
 
-def _write_versions(table, fields, records, kind, log=None):
+def _write_versions(table, fields, records, kind, log=None, corporate_actions=None):
     """Append changes only; repeated identical latest versions are ignored."""
     with _write_connection() as con:
         con.execute("BEGIN TRANSACTION")
@@ -200,6 +200,8 @@ def _write_versions(table, fields, records, kind, log=None):
             # Provider batches normally contain one row per series and date. Process
             # those as a set; preserve sequential version semantics for duplicates.
             if records and _write_unique_batch(con, table, fields, records, kind, counts):
+                if corporate_actions:
+                    _write_corporate_actions(con, corporate_actions)
                 if log is not None:
                     _insert_log(con, {**log, **counts})
                 con.execute("COMMIT")
@@ -227,6 +229,8 @@ def _write_versions(table, fields, records, kind, log=None):
                 counts["rows_modified" if latest is not None else "rows_new"] += 1
                 cols = (*fields, "fetched_at")
                 con.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", values + [record["fetched_at"]])
+            if corporate_actions:
+                _write_corporate_actions(con, corporate_actions)
             if log is not None:
                 _insert_log(con, {**log, **counts})
             con.execute("COMMIT")
@@ -234,6 +238,31 @@ def _write_versions(table, fields, records, kind, log=None):
         except Exception:
             con.execute("ROLLBACK")
             raise
+
+
+def _write_corporate_actions(con, actions):
+    """Insert new or changed corporate actions idempotently inside a transaction."""
+    for action in actions:
+        series_id = action["series_id"]
+        latest = con.execute(
+            """SELECT amount, ratio, currency FROM corporate_actions
+            WHERE series_id = ? AND action_type = ? AND effective_date = ?::DATE AND source = ?
+            ORDER BY fetched_at DESC LIMIT 1""",
+            [series_id, action["action_type"], action["effective_date"], action["source"]],
+        ).fetchone()
+        if latest is not None:
+            equal = con.execute(
+                "SELECT ? IS NOT DISTINCT FROM ? AND ? IS NOT DISTINCT FROM ? AND ? IS NOT DISTINCT FROM ?",
+                [latest[0], action.get("amount"), latest[1], action.get("ratio"), latest[2], action.get("currency")],
+            ).fetchone()[0]
+            if equal:
+                continue
+        con.execute(
+            """INSERT INTO corporate_actions (series_id, action_type, effective_date, amount, ratio, currency, source, fetched_at)
+            VALUES (?, ?, ?::DATE, ?, ?, ?, ?, ?)""",
+            [series_id, action["action_type"], action["effective_date"], action.get("amount"),
+             action.get("ratio"), action.get("currency"), action["source"], action["fetched_at"]],
+        )
 
 
 def _write_unique_batch(con, table, fields, records, kind, counts):
@@ -297,5 +326,5 @@ def write_prices(records):
     _write_versions("prices", PRICE_FIELDS, records, "market")
 
 
-def write_price_sync(records, log):
-    return _write_versions("prices", PRICE_FIELDS, records, "market", log)
+def write_price_sync(records, log, corporate_actions=None):
+    return _write_versions("prices", PRICE_FIELDS, records, "market", log, corporate_actions=corporate_actions)
