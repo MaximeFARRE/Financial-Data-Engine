@@ -82,8 +82,16 @@ _last_request = 0.0
 
 def _request(url, *, payload=None):
     global _last_request
+    configured = os.environ.get("FINANCIAL_DATA_REQUEST_INTERVAL", "0.55")
+    try:
+        interval = float(configured)
+    except ValueError:
+        raise ValueError("FINANCIAL_DATA_REQUEST_INTERVAL must be a number of seconds") from None
+    if not 0.55 <= interval <= 60:
+        raise ValueError("FINANCIAL_DATA_REQUEST_INTERVAL must be between 0.55 and 60 seconds")
     for attempt in range(3):
-        interval = 2.1 if url.startswith("https://api.insee.fr/") else 0.55
+        if url.startswith("https://api.insee.fr/"):
+            interval = max(interval, 2.1)
         time.sleep(max(0, interval - (time.monotonic() - _last_request)))
         _last_request = time.monotonic()
         try:

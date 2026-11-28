@@ -4,6 +4,35 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 
 > **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE/EIA, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
 
+## Démarrage pour un autre projet Python
+
+Installer depuis la branche publiée, puis choisir un dossier de données hors du dépôt :
+
+```bash
+python -m pip install 'git+https://github.com/MaximeFARRE/Financial-Data-Engine.git@feat/initial-foundations'
+export FINANCIAL_DATA_HOME="$HOME/.financial_data"
+# Initialise seulement si nécessaire, enregistre ces séries et les synchronise.
+financial-data setup AMUNDI_LQQ_ADJUSTED_NAV SAFE_RATE_0710 GOLDPRICE_GOLD_USD EUR_OVERNIGHT_EONIA_ESTR YAHOO_VUSTX
+```
+
+Dans Python :
+
+```python
+import financial_data as fd
+
+print(fd.search_catalog('treasury'))          # catalogue, sans accès réseau
+print(fd.search('SAFE_RATE'))                 # séries enregistrées localement
+print(fd.sync(['SAFE_RATE_0710', 'AMUNDI_LQQ_ADJUSTED_NAV']))
+levels = fd.get(['SAFE_RATE_0710', 'AMUNDI_LQQ_ADJUSTED_NAV'])
+prices = fd.get_prices('YAHOO_VUSTX')['adjusted_close']  # prix ajusté, à contrôler
+print(fd.metadata('SAFE_RATE_0710'))
+print(fd.health())                             # bornes, fraîcheur et anomalies connues
+```
+
+La commande `setup` exige des identifiants exacts : elle ne charge pas tout le catalogue. Les échecs sont rapportés individuellement et produisent un code de sortie non nul. Le téléchargement initial peut être long ; les clés et droits propres aux fournisseurs restent nécessaires. La base doit être initialisée séparément sur chaque machine.
+
+Pour une tâche externe quotidienne, utiliser `financial-data sync --due`. Pour examiner périodiquement les corrections anciennes, utiliser par petits lots ciblés `financial-data sync --full SAFE_RATE_0710 AMUNDI_LQQ_ADJUSTED_NAV` ; `--full` relit seulement l'historique que chaque fournisseur expose et ne garantit ni vintages, ni absence de trous. La planification et la sélection de la fréquence relèvent d'un outil externe. `FINANCIAL_DATA_REQUEST_INTERVAL=2` augmente l'intervalle minimal entre requêtes à deux secondes (défaut 0,55 ; minimum fournisseur INSEE 2,1). Ce délai ne garantit pas les quotas journaliers ou ceux partagés avec d'autres applications : limiter les lots et consulter les conditions de chaque source.
+
 ## Objectifs
 - Centraliser des **séries macro** (inflation, taux, emploi, crédit, etc.) et des **marchés** (indices, ETF, actions, obligations, changes, matières premières, etc.).
 - Ajouter progressivement ~30 fournisseurs sans complexifier le cœur de la bibliothèque.
@@ -384,7 +413,7 @@ fd.sync(["SAFE_RATE_0710", "ECB_ESTR_COMPOUNDED"], full=True)
 
 Les périodes historiques de l'indice €STR antérieures à sa publication ne constituent pas une preuve de disponibilité historique. Vérifier les licences et les résultats de sync avant utilisation.
 
-La fonction `compound_overnight_index(rates, accrual_dates, day_basis=360)` calcule une capitalisation réalisée sur les bornes de calendrier fournies explicitement ; elle ne prouve pas la disponibilité historique des taux. Voir `examples/eur_overnight_index.py` et le rapport de recherche pour le raccord EONIA/€STR, les comparaisons aux indices officiels et les limites PIT.
+La fonction `compound_overnight_index(rates, accrual_dates, day_basis=360)` calcule une capitalisation réalisée sur les bornes de calendrier fournies explicitement ; elle ne prouve pas la disponibilité historique des taux. Voir `fd.eur_overnight_index` et le rapport de recherche pour le raccord EONIA/€STR, les comparaisons aux indices officiels et les limites PIT.
 
 ### Utilisation multi-actifs
 
