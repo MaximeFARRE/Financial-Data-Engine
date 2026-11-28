@@ -2,7 +2,7 @@
 
 from inspect import getdoc, signature
 
-from .returns import cumulative_return, log_return
+from .returns import compound_overnight_index, cumulative_return, log_return
 from .risk import beta, correlation, drawdown, sharpe_ratio, sortino_ratio, tracking_error, volatility
 from .trend import bollinger_bands, ema, macd, momentum, rsi, sma, spread, wma, zscore
 
@@ -11,7 +11,7 @@ _INDICATORS = {
     for function in (
         sma, ema, momentum, volatility, spread, drawdown, zscore,
         wma, rsi, macd, bollinger_bands, log_return, cumulative_return,
-        correlation, beta, tracking_error, sharpe_ratio, sortino_ratio,
+        correlation, beta, tracking_error, sharpe_ratio, sortino_ratio, compound_overnight_index,
     )
 }
 

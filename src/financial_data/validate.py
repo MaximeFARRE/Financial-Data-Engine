@@ -39,6 +39,7 @@ def prices(rows, corporate_actions=None, *, strict_ohlc=True):
     missing_fields = 0
     ohlc_bad = []
     ordered = []
+    adjusted_ordered = []
     split_dates = {
         action["effective_date"]
         for action in (corporate_actions or ())
@@ -66,6 +67,11 @@ def prices(rows, corporate_actions=None, *, strict_ohlc=True):
                 raise ValueError(f"Inconsistent OHLC on {day}")
             ohlc_bad.append(day.isoformat())
         ordered.append((day, float(row["close"])))
+        adjusted = row.get("adjusted_close")
+        if adjusted is not None:
+            if isinstance(adjusted, bool) or not isinstance(adjusted, (int, float)) or not math.isfinite(adjusted) or adjusted <= 0:
+                raise ValueError(f"Invalid adjusted_close on {day}")
+            adjusted_ordered.append((day, float(adjusted)))
 
     ordered.sort(key=lambda item: item[0])
     gaps = []
@@ -76,7 +82,12 @@ def prices(rows, corporate_actions=None, *, strict_ohlc=True):
         if prev_close > 0 and cur_day.isoformat() not in split_dates and abs(cur_close / prev_close - 1.0) > 0.5:
             extreme.append(cur_day.isoformat())
 
+    adjusted_ordered.sort(key=lambda item: item[0])
+    adjusted_extreme = [day.isoformat() for (_, previous), (day, current) in zip(adjusted_ordered, adjusted_ordered[1:])
+                        if abs(current / previous - 1.0) > 0.5]
     quality = {"continuity": "not checked: no reliable calendar"}
+    if adjusted_extreme:
+        quality["adjusted_extreme_moves"] = {"count": len(adjusted_extreme), "sample_dates": adjusted_extreme[:5]}
     if missing_fields:
         quality["missing_ohlcv_fields"] = missing_fields
     if ohlc_bad:

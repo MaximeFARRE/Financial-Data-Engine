@@ -1,9 +1,9 @@
 """Local financial data storage and read-only access."""
 
-from .api import get, get_corporate_actions, get_prices, health, metadata, search, search_catalog
+from .api import eur_overnight_index, get, get_corporate_actions, get_prices, health, metadata, search, search_catalog
 from .database import init, migrate
 from .indicators import (
-    beta, bollinger_bands, correlation, cumulative_return, drawdown, ema,
+    beta, bollinger_bands, compound_overnight_index, correlation, cumulative_return, drawdown, ema,
     indicator_help, log_return, macd, momentum, rsi, sharpe_ratio, sma,
     sortino_ratio, spread, tracking_error, volatility, wma, zscore,
 )
@@ -24,7 +24,7 @@ from .sync import (
 
 __version__ = "0.0.1"
 __all__ = [
-    "ensure", "init", "migrate", "get", "get_prices", "get_corporate_actions", "health",
+    "eur_overnight_index", "ensure", "init", "migrate", "get", "get_prices", "get_corporate_actions", "health",
     "metadata", "search", "search_catalog", "search_dbnomics", "search_ecb",
     "search_fred", "insee_dimensions", "register_catalog", "register_eia_series",
     "register_insee_series", "register_series", "register_price_series",
@@ -38,6 +38,6 @@ __all__ = [
     "register_yahoo_series", "status", "sync", "sync_vintage",
     "sma", "ema", "momentum", "volatility", "spread", "drawdown", "zscore",
     "indicator_help", "wma", "rsi", "macd", "bollinger_bands", "log_return",
-    "cumulative_return", "correlation", "beta", "tracking_error",
+    "cumulative_return", "compound_overnight_index", "correlation", "beta", "tracking_error",
     "sharpe_ratio", "sortino_ratio",
 ]

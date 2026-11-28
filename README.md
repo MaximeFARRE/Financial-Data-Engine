@@ -113,7 +113,7 @@ prices = fd.get_prices(result["series_id"])
 
 Pour les séries publiques, `fd.register_fred_public("FRED_PUBLIC_DCOILWTICO", "DCOILWTICO")` puis `fd.sync("FRED_PUBLIC_DCOILWTICO", full=True)` utilisent les métadonnées de la page FRED et le fichier CSV public, sans clé. La source, l’unité, la fréquence et la désaisonnalisation sont vérifiées à chaque synchronisation. Le flux fournit les valeurs courantes révisées, sans vintages ni garantie point-in-time ; les champs manquants restent nuls. Certaines séries ICE BofA ne publient qu’environ trois ans d’historique. L’API FRED classique et `sync_vintage` nécessitent toujours leur clé.
 
-Un catalogue embarqué, consultable sans base ni réseau, propose 674 séries identifiées au 28 novembre 2026 : BCE, Banque mondiale, BIS, Trésor américain, EIA, Cboe, CNN via un miroir tiers, Kenneth French, State Street et Betashares. Il couvre notamment PIB et croissance, consommation, emploi, production, crédit, monnaie, dette, indices boursiers, facteurs, taux, pétrole, gaz, volatilité, inflation et changes. Il inclut des séries arrêtées ; `latest_observation` indique la dernière période renvoyée lors de sa constitution, pas une garantie de fraîcheur, et peut être vide. Les unités et fréquences sont celles de la source ou, si le champ unité Banque mondiale est vide, explicitées depuis le nom de l'indicateur et marquées comme non vérifiées automatiquement. Les séries ne sont ni enregistrées ni téléchargées automatiquement.
+Un catalogue embarqué, consultable sans base ni réseau, propose des séries identifiées au 28 novembre 2026 : BCE, Banque mondiale, BIS, Trésor américain, EIA, Cboe, CNN via un miroir tiers, Kenneth French, State Street et Betashares. Il couvre notamment PIB et croissance, consommation, emploi, production, crédit, monnaie, dette, indices boursiers, facteurs, taux, pétrole, gaz, volatilité, inflation et changes. Il inclut des séries arrêtées ; `latest_observation` indique la dernière période renvoyée lors de sa constitution, pas une garantie de fraîcheur, et peut être vide. Les unités et fréquences sont celles de la source ou, si le champ unité Banque mondiale est vide, explicitées depuis le nom de l'indicateur et marquées comme non vérifiées automatiquement. Les séries ne sont ni enregistrées ni téléchargées automatiquement.
 
 ```python
 candidates = fd.search_catalog("HICP")
@@ -301,7 +301,7 @@ actions = fd.get_corporate_actions("IWDA_EUR")
 # ou en un appel : fd.ensure("SPY", provider="yahoo")
 ```
 
-Pour les actions et ETF, Yahoo Finance fournit des cours quotidiens `open`, `high`, `low`, `close` **ajustés des splits** (`adjustment="split-adjusted"`), `adjusted_close` ajusté des splits et dividendes, ainsi que les dividendes et splits dans `corporate_actions` (consultables via `fd.get_corporate_actions()`). Les séances intrajournalières non clôturées sont exclues et les éventuelles incohérences OHLC historiques sont signalées dans `quality` sans altérer les données sources.
+Pour les actions et ETF, Yahoo Finance fournit des cours quotidiens `open`, `high`, `low`, `close` **ajustés des splits** (`adjustment="split-adjusted"`), `adjusted_close` censé être ajusté des splits et dividendes, ainsi que les dividendes et splits dans `corporate_actions` (consultables via `fd.get_corporate_actions()`). Les séances intrajournalières non clôturées sont exclues et les éventuelles incohérences OHLC historiques sont signalées dans `quality` sans altérer les données sources. Les ajustements peuvent comporter des erreurs : consulter le rapport multi-actifs avant utilisation.
 
 ### Cours de marché Alpha Vantage et calculs
 
@@ -319,7 +319,7 @@ Définir `ALPHA_VANTAGE_API_KEY`. L'endpoint quotidien fournit les prix OHLCV br
 
 ### Indicateurs réutilisables
 
-Les 18 indicateurs acceptent un identifiant local ou directement une `pandas.Series` numérique à index croissant et unique. Le calcul sur des séries fournies fonctionne sans base de données ni réseau. La sortie est une `pandas.Series`, sauf pour `macd` et `bollinger_bands`, qui renvoient un `DataFrame` de trois colonnes.
+Les 18 indicateurs de prix et rendements acceptent un identifiant local ou directement une `pandas.Series` numérique à index croissant et unique. `compound_overnight_index` accepte uniquement une Series de taux et un calendrier explicite. Le calcul sur des séries fournies fonctionne sans base de données ni réseau. La sortie est une `pandas.Series`, sauf pour `macd` et `bollinger_bands`, qui renvoient un `DataFrame` de trois colonnes.
 
 | Usage | Fonctions |
 | --- | --- |
@@ -369,3 +369,37 @@ ibm_sma = fd.sma("IBM", 20)
 Interface web, microservices, PostgreSQL, authentification, cloud de synchronisation, moteur de jobs complexe, ingestion de ticks temps réel, data lake distribué, package de 100 classes.
 
 Les données de sources tierces restent soumises à leurs conditions d'utilisation, quotas, licences et éventuelles restrictions de redistribution.
+
+## Recherche multi-actifs
+
+Le catalogue comprend des fonds et ETF obligataires, actions à levier, or et monétaires ; ces entrées ne garantissent pas la qualité des prix ajustés. `fd.get()` retourne le `close`, tandis que `fd.get_prices()` donne aussi `adjusted_close` et que `fd.get_corporate_actions()` donne les distributions et splits collectés. La comparaison avec les performances des émetteurs a révélé des écarts et des anomalies, notamment sur VBMFX, LQQ.PA et CL2.PA : voir [contrôles et recherches](docs/RECHERCHE_MULTI_ACTIFS.md).
+
+Onze séries `SAFE_RATE_*` sont des indices Treasury Total Return en USD et partagent un CSV par synchronisation ; l'attribution Safe Rate est obligatoire. `GOLDPRICE_GOLD_USD` est un prix de référence tiers et composite, avec attribution obligatoire et divergences historiques à examiner. `ECB_ESTR_COMPOUNDED`, `FRED_PUBLIC_EONIARATE` et les séries monétaires FRED sont disponibles au catalogue. Pour les inscrire puis les collecter dans une base explicitement initialisée :
+
+```python
+fd.register_catalog("SAFE_RATE_0710")
+fd.register_catalog("ECB_ESTR_COMPOUNDED")
+fd.sync(["SAFE_RATE_0710", "ECB_ESTR_COMPOUNDED"], full=True)
+```
+
+Les périodes historiques de l'indice €STR antérieures à sa publication ne constituent pas une preuve de disponibilité historique. Vérifier les licences et les résultats de sync avant utilisation.
+
+La fonction `compound_overnight_index(rates, accrual_dates, day_basis=360)` calcule une capitalisation réalisée sur les bornes de calendrier fournies explicitement ; elle ne prouve pas la disponibilité historique des taux. Voir `examples/eur_overnight_index.py` et le rapport de recherche pour le raccord EONIA/€STR, les comparaisons aux indices officiels et les limites PIT.
+
+### Utilisation multi-actifs
+
+Les séries `AMUNDI_LQQ_ADJUSTED_NAV` et `AMUNDI_CL2_ADJUSTED_NAV` sont issues des graphiques officiels de NAV ajustée Amundi, depuis octobre 2012 dans les réponses testées ; leurs benchmarks sont également au catalogue. Elles sont distinctes des cours Yahoo. L'usage des séries LQQ et CL2 Yahoo reste déconseillé sur les périodes signalées. Les conventions détaillées des niveaux Amundi ne sont pas entièrement attestées.
+
+L'indice monétaire calculé `EUR_OVERNIGHT_EONIA_ESTR` est consultable depuis le catalogue et par l'API, sans table ou cache supplémentaire :
+
+```python
+import financial_data as fd
+fd.register_catalog('EUR_OVERNIGHT_EONIA_ESTR')  # enregistre les trois sources BCE
+print(fd.sync('EUR_OVERNIGHT_EONIA_ESTR', full=True))
+monetaire_eur = fd.get('EUR_OVERNIGHT_EONIA_ESTR')  # calcul local sur les dernières données collectées
+# Ou en une opération : fd.ensure('EUR_OVERNIGHT_EONIA_ESTR')
+```
+
+`fd.eur_overnight_index(refresh=True)` synchronise les sources, puis calcule l'indice ; sans `refresh`, cette fonction et `get` ne font pas de requête réseau. Le calcul refuse les trous de taux selon le calendrier BCE fourni, et la série est rétrospective, non PIT. Les métadonnées du résultat indiquent le raccord et les bornes. `fd.sync()` met à jour les sources déjà enregistrées ; l'indice est recalculé à la lecture.
+
+`health()` expose premières et dernières dates, nombre d'observations, devise, nature, ajustement, ancienneté et alertes des journaux, y compris les anomalies historiques ; une ancienne alerte n'est pas effacée automatiquement par une synchronisation incrémentale. `ensure()` retourne également `quality_issues`. Une réussite de téléchargement n'équivaut pas à une validation financière. Voir [l'exemple de lecture multi-actifs](examples/portfolio_multi_asset.py) et le [rapport de validation](docs/RECHERCHE_MULTI_ACTIFS.md).

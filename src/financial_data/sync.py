@@ -12,15 +12,16 @@ import requests
 from . import database, register as _register, validate
 from .api import metadata, search_catalog
 from .providers import (
-    alpha_vantage, betashares, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat,
-    frankfurter, fred, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
-    ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
+    alpha_vantage, amundi, betashares, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat,
+    frankfurter, fred, goldprice, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
+    safe_rate, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
 )
 
 _DEFAULT_AV_FETCH = alpha_vantage.fetch
 
 PROVIDERS = {
+    "amundi": amundi.fetch,
     "fred": fred.fetch,
     "fred_public": fred.fetch_public,
     "ecb": ecb.fetch,
@@ -47,6 +48,8 @@ PROVIDERS = {
     "msci": msci.fetch,
     "stockquote": stockquote.fetch,
     "stoxx": stoxx.fetch,
+    "safe_rate": safe_rate.fetch,
+    "goldprice": goldprice.fetch,
     "yahoo": yahoo.fetch,
 }
 
@@ -60,6 +63,7 @@ _MARKET_RULES = {
 
 _MACRO_RULES = {
     "ny_fed": {"shared_http": True},
+    "safe_rate": {"shared_http": True},
     "treasury_yields": {"shared_http": True},
     "ken_french": {"shared_http": True},
     "cboe_put_call": {"shared_http": True, "merge_quality": True},
@@ -83,7 +87,8 @@ def _request(url, *, payload=None):
         time.sleep(max(0, interval - (time.monotonic() - _last_request)))
         _last_request = time.monotonic()
         try:
-            agent = requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.0.1"
+            agent = ("Mozilla/5.0" if url.startswith(("https://saferate.com/", "https://goldprice.com/")) else
+                     requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.0.1")
             response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
                         requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
         except requests.RequestException:
@@ -112,11 +117,26 @@ def ensure(identifier, *, provider=None, full=False):
     """Find or register one unambiguous series, sync it and describe stored data."""
     if not isinstance(identifier, str) or not identifier.strip():
         raise ValueError("An instrument or series identifier is required")
-    if provider is not None and (not isinstance(provider, str) or provider not in PROVIDERS):
+    if provider is not None and (not isinstance(provider, str) or provider not in (*PROVIDERS, "computed")):
         raise ValueError("Unsupported provider")
     if not isinstance(full, bool):
         raise ValueError("full must be a boolean")
     identifier = identifier.strip()
+    if identifier == "EUR_OVERNIGHT_EONIA_ESTR":
+        if provider not in (None, "computed"):
+            raise ValueError("The series does not belong to the requested provider")
+        from .api import eur_overnight_index
+        sync_result = sync(identifier, full=full)[0]
+        if sync_result["status"] != "success":
+            raise RuntimeError(f"Synchronization failed for {identifier}: {sync_result.get('error', 'unknown error')}")
+        levels = eur_overnight_index()
+        return {"series_id": identifier, "provider": "computed", "provider_code": identifier,
+                "kind": "macro", "value_kind": "compounded overnight index", "unit": "index points",
+                "currency": "EUR", "adjustment": "realized accrual", "first_date": levels.index[0].date().isoformat(),
+                "last_date": levels.index[-1].date().isoformat(), "observations": len(levels),
+                "quality_issues": "not point-in-time; EONIA to €STR cutover",
+                "stale": (date.today() - levels.index[-1].date()).days > 7,
+                "sync": sync_result}
     with database.connect() as con:
         exact = con.execute("SELECT series_id, provider FROM series WHERE lower(series_id)=lower(?)", [identifier]).fetchall()
         registered = con.execute("SELECT series_id, provider FROM series WHERE lower(provider_code)=lower(?) OR lower(json_extract_string(metadata, '$.isin'))=lower(?)", [identifier, identifier]).fetchall()
@@ -178,7 +198,10 @@ def ensure(identifier, *, provider=None, full=False):
         ) WHERE {value} IS NOT NULL""", [series_id]).fetchone()
     if not count:
         raise RuntimeError(f"No observations downloaded for {series_id}")
+    from .api import health
+    summary = health().set_index("series_id").loc[series_id]
     return {
+        "quality_issues": summary["issues"], "stale": bool(summary["stale"]),
         "series_id": series_id, "provider": info["provider"], "provider_code": info["provider_code"],
         "kind": info["kind"], "value_kind": info["value_kind"], "unit": info["unit"],
         "currency": info["currency"], "adjustment": info["adjustment"],
@@ -243,6 +266,26 @@ def sync(series=None, full=False, *, due_only=False):
     """Sync selected series, or all registered series. Optionally check only due series."""
     if full and due_only:
         raise ValueError("full and due_only cannot be combined")
+    derived = "EUR_OVERNIGHT_EONIA_ESTR"
+    if series == derived:
+        _register.register_catalog(derived)
+        sources = ["ECB_EONIA_RATE", "ECB_ESTR_RATE", "ECB_EXR_D_USD_EUR_SP00_A"]
+        source_results = sync(sources, full=full, due_only=due_only)
+        if any(r["status"] != "success" for r in source_results):
+            return [{"series_id": derived, "status": "error", "error": "Source synchronization failed", "sources": source_results}]
+        from .api import eur_overnight_index
+        try:
+            levels = eur_overnight_index()
+        except (ValueError, KeyError) as exc:
+            return [{"series_id": derived, "status": "error", "error": str(exc), "sources": source_results}]
+        return [{"series_id": derived, "status": "success", "observations": len(levels), "quality": levels.attrs, "sources": source_results}]
+    if isinstance(series, (list, tuple)) and derived in series:
+        if len(series) != len(set(series)):
+            raise ValueError("Provide a non-empty list of distinct series identifiers")
+        results = []
+        for sid in series:
+            results.extend(sync(sid, full=full, due_only=due_only))
+        return results
     with database.sync_lock():
         return _sync(series, full, due_only)
 

@@ -151,7 +151,7 @@ Ordre de priorité suggéré : **FRED** (avec vintages ALFRED lorsque l'accès l
 
 ## 7. Indicateurs dérivés
 
-- 18 fonctions calculent à la demande dans `indicators/`. Chaque série en entrée est un identifiant local ou une `pandas.Series` numérique à index unique et croissant. Le résultat est une `pandas.Series`, sauf pour `macd` (`macd`, `signal`, `histogram`) et `bollinger_bands` (`lower`, `middle`, `upper`), qui renvoient un `DataFrame` sur le même index.
+- 19 fonctions calculent à la demande dans `indicators/`. Les 18 indicateurs de prix acceptent un identifiant local ou une `pandas.Series` numérique à index unique et croissant ; `compound_overnight_index` exige une Series et un calendrier explicite. Le résultat est une `pandas.Series`, sauf pour `macd` (`macd`, `signal`, `histogram`) et `bollinger_bands` (`lower`, `middle`, `upper`), qui renvoient un `DataFrame` sur le même index.
 - Les docstrings portent les formules, paramètres, unités et conventions. `help(fd.ema)` les affiche en Python, `fd.indicator_help("ema")` expose la signature et la documentation sous forme de dictionnaire, et `financial-data indicators ema` les expose en JSON. Sans nom, les deux interfaces de référence renvoient le catalogue complet.
 - Les fenêtres glissantes et les décalages se comptent en lignes. Le span de l'EMA fixe son lissage et le nombre d'observations valides requis avant le premier résultat. Elle est initialisée à la première valeur valide et conserve son état sur un trou, avec une sortie manquante à cette date. La volatilité utilise des rendements simples et un facteur d'annualisation explicite, 252 par défaut.
 - Le bêta, la corrélation et le tracking error calculent les rendements après alignement des niveaux sur l'union triée des index, sans remplissage. Le Sharpe et le Sortino utilisent un taux constant par période en décimal (zéro par défaut) et un facteur d'annualisation en périodes par an (252 par défaut). Le Sortino mesure l'écart à l'objectif sur l'ensemble de la fenêtre, en comptant zéro lorsque le rendement atteint ou dépasse l'objectif.
@@ -189,3 +189,11 @@ Ordre de priorité suggéré : **FRED** (avec vintages ALFRED lorsque l'accès l
 - Stratégie de backups une fois les premiers utilisateurs multiples.
 
 **Principe de décision** : le plus petit dispositif correct et testable, sans masquer une limite de données ou de licence.
+
+## Données multi-actifs ajoutées
+
+Le catalogue distingue prix Yahoo et actions sur titres, indices Treasury Total Return Safe Rate, prix composite GoldPrice.com et taux ou indices monétaires. La qualité et les licences, notamment attribution Safe Rate et GoldPrice.com, sont précisées dans `docs/RECHERCHE_MULTI_ACTIFS.md`. Les anomalies de `adjusted_close` sont signalées indépendamment des splits ; elles ne sont pas corrigées. Le CSV BCE accepte le code source `UNIT` ou `UNIT_MEASURE` et conserve la fréquence et l'unité source. Aucun raccord automatique de taux, indice synthétique à levier ou garantie point-in-time n'est ajouté.
+
+`compound_overnight_index` reçoit une Series de taux annualisés en pourcentage et un calendrier explicite de bornes, incluant la date finale ; elle calcule les intérêts simples par intervalle en jours calendaires avant capitalisation. Le calendrier, la convention de source et les dates de disponibilité restent à vérifier par l'appelant. Elle ne reconstruit pas automatiquement un historique PIT ni un rendement de T-bill.
+
+Le catalogue `AMUNDI_*` expose les niveaux de graphiques NAV ajustée et benchmark fournis par Amundi, sans fusion avec Yahoo ni garantie de méthode d'ajustement complète. `EUR_OVERNIGHT_EONIA_ESTR` est calculé à la lecture depuis EONIA, €STR et le calendrier de référence BCE ; `sync` ou `ensure` de cet identifiant actualise les sources. Aucun historique dérivé n'est écrit en base. `health` expose profondeur, fraîcheur et anomalies des journaux successifs ; ces alertes ne constituent pas une certification ni un calendrier de séances.

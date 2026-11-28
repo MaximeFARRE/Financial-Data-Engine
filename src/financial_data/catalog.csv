@@ -673,3 +673,84 @@ FRENCH_US_INDUSTRY_TELECOM,US Telecommunications industry value-weighted portfol
 FRENCH_US_INDUSTRY_UTILITIES,US Utilities industry value-weighted portfolio daily return,ken_french,12_Industry_Portfolios_daily/Utils,D,percent daily return,industry portfolio,2026-09-30,
 FRENCH_US_INDUSTRY_SHOPS,US Wholesale retail and services industry value-weighted portfolio daily return,ken_french,12_Industry_Portfolios_daily/Shops,D,percent daily return,industry portfolio,2026-09-30,
 FRENCH_US_INDUSTRY_HEALTH,US Healthcare industry value-weighted portfolio daily return,ken_french,12_Industry_Portfolios_daily/Hlth,D,percent daily return,industry portfolio,2026-09-30,
+YAHOO_SHY,SHY Yahoo adjusted price,yahoo,SHY,D,USD,sovereign short,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VFISX,VFISX Yahoo adjusted price,yahoo,VFISX,D,USD,sovereign short,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_BIL,BIL Yahoo adjusted price,yahoo,BIL,D,USD,treasury bills,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_SHV,SHV Yahoo adjusted price,yahoo,SHV,D,USD,treasury bills,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_SGOV,SGOV Yahoo adjusted price,yahoo,SGOV,D,USD,treasury bills,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_IEI,IEI Yahoo adjusted price,yahoo,IEI,D,USD,sovereign intermediate,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_IEF,IEF Yahoo adjusted price,yahoo,IEF,D,USD,sovereign intermediate,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VFITX,VFITX Yahoo adjusted price,yahoo,VFITX,D,USD,sovereign intermediate,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_TLT,TLT Yahoo adjusted price,yahoo,TLT,D,USD,sovereign long,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_TLH,TLH Yahoo adjusted price,yahoo,TLH,D,USD,sovereign long,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VUSTX,VUSTX Yahoo adjusted price,yahoo,VUSTX,D,USD,sovereign long,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VGLT,VGLT Yahoo adjusted price,yahoo,VGLT,D,USD,sovereign long,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_LQD,LQD Yahoo adjusted price,yahoo,LQD,D,USD,corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VCSH,VCSH Yahoo adjusted price,yahoo,VCSH,D,USD,corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VCIT,VCIT Yahoo adjusted price,yahoo,VCIT,D,USD,corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VCLT,VCLT Yahoo adjusted price,yahoo,VCLT,D,USD,corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VFSTX,VFSTX Yahoo adjusted price,yahoo,VFSTX,D,USD,corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VWESX,VWESX Yahoo adjusted price,yahoo,VWESX,D,USD,corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_HYG,HYG Yahoo adjusted price,yahoo,HYG,D,USD,corporate high yield,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_JNK,JNK Yahoo adjusted price,yahoo,JNK,D,USD,corporate high yield,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VWEHX,VWEHX Yahoo adjusted price,yahoo,VWEHX,D,USD,corporate high yield,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VWEAX,VWEAX Yahoo adjusted price,yahoo,VWEAX,D,USD,corporate high yield,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_AGG,AGG Yahoo adjusted price,yahoo,AGG,D,USD,aggregate bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_BND,BND Yahoo adjusted price,yahoo,BND,D,USD,aggregate bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VBTLX,VBTLX Yahoo adjusted price,yahoo,VBTLX,D,USD,aggregate bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VBMFX,VBMFX Yahoo adjusted price,yahoo,VBMFX,D,USD,aggregate bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_VBTIX,VBTIX Yahoo adjusted price,yahoo,VBTIX,D,USD,aggregate bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_TIP,TIP Yahoo adjusted price,yahoo,TIP,D,USD,inflation linked,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_EMB,EMB Yahoo adjusted price,yahoo,EMB,D,USD,emerging bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_SSO,SSO Yahoo adjusted price,yahoo,SSO,D,USD,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_QLD,QLD Yahoo adjusted price,yahoo,QLD,D,USD,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_LQQ_PA,LQQ.PA Yahoo adjusted price,yahoo,LQQ.PA,D,EUR,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_CL2_PA,CL2.PA Yahoo adjusted price,yahoo,CL2.PA,D,EUR,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_DDM,DDM Yahoo adjusted price,yahoo,DDM,D,USD,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_UWM,UWM Yahoo adjusted price,yahoo,UWM,D,USD,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_EFO,EFO Yahoo adjusted price,yahoo,EFO,D,USD,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_EET,EET Yahoo adjusted price,yahoo,EET,D,USD,leveraged equities,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_XEON_DE,XEON.DE Yahoo adjusted price,yahoo,XEON.DE,D,EUR,euro money market,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_CSH2_PA,CSH2.PA Yahoo adjusted price,yahoo,CSH2.PA,D,EUR,euro money market,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_GLD,GLD Yahoo adjusted price,yahoo,GLD,D,USD,gold,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_IAU,IAU Yahoo adjusted price,yahoo,IAU,D,USD,gold,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_SGLD_L,SGLD.L Yahoo adjusted price,yahoo,SGLD.L,D,USD,gold,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+YAHOO_IGLT_L,IGLT.L Yahoo adjusted price,yahoo,IGLT.L,D,GBP,UK government bonds,2026-11-27,"{""quality"": ""adjusted prices require financial validation; fund is not necessarily an index""}"
+SAFE_RATE_BROAD,Safe Rate US Treasury 1+ year total return,safe_rate,broad,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_0103,Safe Rate US Treasury 1-3 year total return,safe_rate,0103,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_0307,Safe Rate US Treasury 3-7 year total return,safe_rate,0307,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_0710,Safe Rate US Treasury 7-10 year total return,safe_rate,0710,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_1020,Safe Rate US Treasury 10-20 year total return,safe_rate,1020,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_20PL,Safe Rate US Treasury 20+ year total return,safe_rate,20PL,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_BILL,Safe Rate US Treasury 1-3 month bills total return,safe_rate,BILL,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_SHRT,Safe Rate US Treasury 1-12 month total return,safe_rate,SHRT,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_TIPS,Safe Rate US Treasury inflation linked total return,safe_rate,TIPS,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_AGG,Safe Rate US Treasury aggregate total return,safe_rate,AGG,D,index points,sovereign total return,2026-11-25,
+SAFE_RATE_FRN,Safe Rate US Treasury floating rate total return,safe_rate,FRN,D,index points,sovereign total return,2026-11-25,
+FRED_PUBLIC_DFF,US federal funds effective rate,fred_public,DFF,D,source metadata,money market,,
+FRED_PUBLIC_SOFR,US secured overnight financing rate,fred_public,SOFR,D,source metadata,money market,,
+FRED_PUBLIC_SOFRINDEX,SOFR compounded index,fred_public,SOFRINDEX,D,source metadata,money market,,
+FRED_PUBLIC_DTB3,US three month Treasury bill discount rate,fred_public,DTB3,D,source metadata,money market,,
+FRED_PUBLIC_EONIARATE,EONIA historical overnight rate,fred_public,EONIARATE,D,source metadata,money market,,
+NYFED_SOFRAI_INDEX,New York Fed SOFR compounded index,ny_fed,SOFRAI.index,D,index,money market,2026-11-27,
+ECB_ESTR_COMPOUNDED,ECB compounded euro short-term rate index,ecb,EST/B.EU000A2QQF08.CI,B,IX,money market,2026-11-27,"{""value_kind"": ""compounded index"", ""currency"": ""EUR"", ""historical_index_base"": ""2019-10-01"", ""publication_time"": ""unknown""}"
+GOLDPRICE_GOLD_USD,GoldPrice.com composite reference gold price,goldprice,GOLD_USD_OZ,D,USD per troy ounce,gold,2026-11-26,
+YAHOO_CSBGE3_MI,CSBGE3.MI Yahoo adjusted price,yahoo,CSBGE3.MI,D,EUR,euro sovereign 1-3 year,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_IBGS_AS,IBGS.AS Yahoo adjusted price,yahoo,IBGS.AS,D,EUR,euro sovereign 1-3 year,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_IBGM_AS,IBGM.AS Yahoo adjusted price,yahoo,IBGM.AS,D,EUR,euro sovereign 7-10 year,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_IBGL_AS,IBGL.AS Yahoo adjusted price,yahoo,IBGL.AS,D,EUR,euro sovereign 15-30 year,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_HIGH_L,HIGH.L Yahoo adjusted price,yahoo,HIGH.L,D,EUR,euro high yield,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_IEAC_L,IEAC.L Yahoo adjusted price,yahoo,IEAC.L,D,EUR,euro corporate investment grade,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_VAGF_DE,VAGF.DE Yahoo adjusted price,yahoo,VAGF.DE,D,EUR,global aggregate EUR hedged accumulating,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_VAGE_DE,VAGE.DE Yahoo adjusted price,yahoo,VAGE.DE,D,EUR,global aggregate EUR hedged distributing,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_AGGH_MI,AGGH.MI Yahoo adjusted price,yahoo,AGGH.MI,D,EUR,global aggregate EUR hedged accumulating,2026-11-27,"{""quality"": ""adjusted prices require financial validation""}"
+YAHOO_LWLD_PA,Amundi MSCI World (2x) Leveraged UCITS ETF Acc,yahoo,LWLD.PA,D,EUR,leveraged equities world,2026-11-27,"{""quality"": ""adjusted price requires financial validation"", ""isin"": ""FR0014010HV4""}"
+ECB_EONIA_RATE,EONIA overnight rate,ecb,EON/D.EONIA_TO.RATE,D,PC,money market,,"{""currency"": ""EUR"", ""publication_time"": ""unknown"", ""value_kind"": ""annualized overnight rate""}"
+ECB_ESTR_RATE,Euro short-term rate,ecb,EST/B.EU000A2X2A25.WT,B,PC,money market,,"{""currency"": ""EUR"", ""publication_time"": ""unknown"", ""value_kind"": ""annualized overnight rate""}"
+AMUNDI_LQQ_ADJUSTED_NAV,Amundi LQQ adjusted_nav,amundi,FR0010342592/adjusted_nav,D,index points,leveraged equity,2026-11-25,
+AMUNDI_LQQ_BENCHMARK,Amundi LQQ benchmark,amundi,FR0010342592/benchmark,D,index points,leveraged equity,2026-11-25,
+AMUNDI_CL2_ADJUSTED_NAV,Amundi CL2 adjusted_nav,amundi,FR0010755611/adjusted_nav,D,index points,leveraged equity,2026-11-25,
+AMUNDI_CL2_BENCHMARK,Amundi CL2 benchmark,amundi,FR0010755611/benchmark,D,index points,leveraged equity,2026-11-25,
+EUR_OVERNIGHT_EONIA_ESTR,EUR overnight EONIA then €STR realized accrual,computed,EUR_OVERNIGHT_EONIA_ESTR,D,index points,money market,,
+SP500_TOTAL_RETURN,S&P 500 total return via StockQuote,stockquote,^SP500TR,D,index points,equity total return,2026-11-27,
+MSCI_WORLD_NET_USD,MSCI World net total return USD,msci,990100/NETR/USD,D,index points,equity total return,2026-11-27,

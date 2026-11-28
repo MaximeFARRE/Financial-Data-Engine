@@ -47,6 +47,7 @@ def test_reference_uses_public_function_documentation():
         "sma", "ema", "momentum", "volatility", "spread", "drawdown", "zscore",
         "wma", "rsi", "macd", "bollinger_bands", "log_return", "cumulative_return",
         "correlation", "beta", "tracking_error", "sharpe_ratio", "sortino_ratio",
+        "compound_overnight_index",
     }
     for name, entry in entries.items():
         assert fd.indicator_help(name) == entry

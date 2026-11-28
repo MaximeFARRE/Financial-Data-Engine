@@ -11,6 +11,12 @@ from .database import connect
 
 
 def metadata(series_id):
+    if series_id == "EUR_OVERNIGHT_EONIA_ESTR":
+        return {"series_id": series_id, "name": "EUR overnight EONIA then €STR", "kind": "macro",
+                "provider": "computed", "provider_code": series_id, "frequency": "D", "unit": "index points",
+                "currency": "EUR", "value_kind": "compounded overnight index", "adjustment": "realized accrual",
+                "metadata": {"sources": ["ECB_EONIA_RATE", "ECB_ESTR_RATE", "ECB_EXR_D_USD_EUR_SP00_A"],
+                             "cutover": "2019-10-01", "availability": "not point-in-time"}}
     with connect() as con:
         cursor = con.execute("SELECT * FROM series WHERE series_id = ?", [series_id])
         row = cursor.fetchone()
@@ -65,6 +71,11 @@ def get(series, start=None, end=None, as_of=None):
         except (TypeError, ValueError):
             raise ValueError("as_of must be a YYYY-MM-DD date") from None
     if isinstance(series, str):
+        if series == "EUR_OVERNIGHT_EONIA_ESTR":
+            if as_of is not None:
+                raise ValueError("No verified point-in-time snapshots for this series")
+            result = eur_overnight_index()
+            return result.loc[start:end]
         if as_of is None:
             result = _read(series, start, end).iloc[:, 0]
         else:
@@ -115,9 +126,12 @@ def health():
     today = date.today()
     with connect() as con:
         rows = con.execute("""
-            SELECT s.series_id, s.provider, s.kind, s.frequency,
+            SELECT s.series_id, s.provider, s.kind, s.frequency, s.provider_code,
                    l.status AS last_sync_status, l.finished_at AS last_sync_at,
                    coalesce(p.last_date, o.last_date) AS last_data_date,
+                   coalesce(p.first_date, o.first_date) AS first_data_date,
+                   coalesce(p.observations, o.observations, 0) AS observations,
+                   s.value_kind, s.adjustment, s.currency, s.metadata,
                    l.quality, l.error
             FROM series s
             LEFT JOIN (
@@ -125,15 +139,27 @@ def health():
                 QUALIFY row_number() OVER (PARTITION BY series_id ORDER BY started_at DESC) = 1
             ) l ON s.series_id = l.series_id
             LEFT JOIN (
-                SELECT series_id, max(session_date) AS last_date FROM prices GROUP BY series_id
+                SELECT series_id, min(session_date) AS first_date, max(session_date) AS last_date,
+                       count(DISTINCT session_date) AS observations FROM prices GROUP BY series_id
             ) p ON s.series_id = p.series_id AND s.kind = 'market'
             LEFT JOIN (
-                SELECT series_id, max(observation_date) AS last_date FROM observations WHERE value IS NOT NULL GROUP BY series_id
+                SELECT series_id, min(observation_date) AS first_date, max(observation_date) AS last_date,
+                       count(*) AS observations FROM (
+                    SELECT series_id, observation_date, value FROM observations
+                    QUALIFY row_number() OVER (PARTITION BY series_id, observation_date ORDER BY fetched_at DESC, id DESC) = 1
+                ) WHERE value IS NOT NULL GROUP BY series_id
             ) o ON s.series_id = o.series_id AND s.kind = 'macro'
             ORDER BY s.series_id
         """).fetchall()
+        history = con.execute("SELECT series_id, quality FROM sync_logs WHERE quality IS NOT NULL").fetchall()
+    quality_history = {}
+    for sid, raw in history:
+        q = json.loads(raw)
+        for key in ("ohlc_inconsistencies", "large_gaps", "extreme_moves", "adjusted_extreme_moves"):
+            if isinstance(q.get(key), dict) and q[key].get("count"):
+                quality_history.setdefault(sid, set()).add(key)
     records = []
-    for sid, provider, kind, freq, sync_status, sync_at, data_date, quality_raw, error in rows:
+    for sid, provider, kind, freq, provider_code, sync_status, sync_at, data_date, first_date, count, value_kind, adjustment, currency, meta_raw, quality_raw, error in rows:
         issues = []
         stale = False
         if sync_status is None:
@@ -147,9 +173,26 @@ def health():
                 if (today - sync_at.astimezone().date()).days > max_age:
                     stale = True
                     issues.append("stale")
+        issues.extend("historical_" + key for key in sorted(quality_history.get(sid, set())))
+        details = json.loads(meta_raw) if meta_raw else {}
+        known = details.get("known_quality_issue")
+        if provider == "yahoo" and provider_code in ("VBMFX", "LQQ.PA", "CL2.PA"):
+            known = {"VBMFX": "2025-08 distribution missing in observed Yahoo history",
+                     "LQQ.PA": "historical split-adjustment anomaly around 2015",
+                     "CL2.PA": "historical split-adjustment anomalies 2012-2015"}[provider_code]
+        if known:
+            issues.append("known_quality_issue: " + known)
+        if data_date is None:
+            issues.append("no_observations")
+            stale = True
+        else:
+            max_data_age = 45 if freq in ("M", "Q", "S", "SA", "A") else 7
+            if (today - data_date).days > max_data_age:
+                issues.append("data_stale")
+                stale = True
         if quality_raw:
             q = json.loads(quality_raw)
-            for key in ("ohlc_inconsistencies", "large_gaps", "extreme_moves"):
+            for key in ("ohlc_inconsistencies", "large_gaps", "extreme_moves", "adjusted_extreme_moves"):
                 if isinstance(q.get(key), dict) and q[key].get("count"):
                     issues.append(f"{key}={q[key]['count']}")
             if q.get("missing_values"):
@@ -157,7 +200,90 @@ def health():
         records.append({
             "series_id": sid, "provider": provider, "kind": kind, "frequency": freq,
             "last_sync_status": sync_status, "last_sync_at": sync_at,
-            "last_data_date": data_date, "stale": stale,
+            "first_data_date": first_date, "last_data_date": data_date, "observations": count,
+            "currency": currency, "value_kind": value_kind, "adjustment": adjustment, "stale": stale,
             "issues": ", ".join(issues), "error": error,
         })
+    sources = {'ECB_EONIA_RATE', 'ECB_ESTR_RATE', 'ECB_EXR_D_USD_EUR_SP00_A'}
+    if sources.issubset({item['series_id'] for item in records}):
+        source_records = [item for item in records if item['series_id'] in sources]
+        issues = ['not_point_in_time', 'benchmark_cutover_2019-10-01']
+        if any(item['last_sync_status'] != 'success' for item in source_records):
+            issues.append('source_sync_not_successful')
+        first, last, count = None, None, 0
+        error = None
+        try:
+            levels = eur_overnight_index()
+            first, last, count = levels.index[0].date(), levels.index[-1].date(), len(levels)
+        except (KeyError, ValueError) as exc:
+            issues.append('calculation_error')
+            error = str(exc)
+        stale = last is None or (today - last).days > 7
+        if stale:
+            issues.append('data_stale')
+        records.append({'series_id': 'EUR_OVERNIGHT_EONIA_ESTR', 'provider': 'computed',
+                        'kind': 'macro', 'frequency': 'D', 'last_sync_status': None,
+                        'last_sync_at': None, 'first_data_date': first, 'last_data_date': last,
+                        'observations': count, 'currency': 'EUR', 'value_kind': 'compounded overnight index',
+                        'adjustment': 'realized accrual', 'stale': stale,
+                        'issues': ', '.join(issues), 'error': error})
     return pd.DataFrame(records)
+
+
+def eur_overnight_index(*, refresh=False):
+    """Return realized EUR overnight accrual, EONIA then €STR, base 100 in 1999.
+
+    Set refresh=True to register and synchronize the three ECB source series;
+    by default this is a pure local read. Every interval must match the ECB
+    reference-rate calendar. The index is not a point-in-time tradable return;
+    its 2019-10-01 benchmark change drops EONIA's 8.5bp spread. Dates and
+    revisions reflect current source data, not historical publication times.
+    """
+    if not isinstance(refresh, bool):
+        raise ValueError("refresh must be a boolean")
+    identifiers = ('ECB_EONIA_RATE', 'ECB_ESTR_RATE', 'ECB_EXR_D_USD_EUR_SP00_A')
+    if refresh:
+        from .register import register_catalog
+        from .sync import sync
+        for sid in identifiers:
+            try:
+                metadata(sid)
+            except KeyError:
+                register_catalog(sid)
+        results = sync(list(identifiers))
+        failures = [r for r in results if r['status'] != 'success']
+        if failures:
+            raise RuntimeError('EUR overnight source sync failed: ' + ', '.join(r['series_id'] for r in failures))
+    expected = (('EON/D.EONIA_TO.RATE', 'D', 'PC'),
+                ('EST/B.EU000A2X2A25.WT', 'B', 'PC'),
+                ('EXR/D.USD.EUR.SP00.A', 'D', 'USD'))
+    for sid, (code, frequency, unit) in zip(identifiers, expected):
+        info = metadata(sid)
+        if (info['provider'], info['provider_code'], info['frequency'], info['unit']) != ('ecb', code, frequency, unit):
+            raise ValueError(f"Unexpected source definition for {sid}")
+    from .indicators.returns import compound_overnight_index
+    eonia, estr, fx = (get(sid) for sid in identifiers)
+    start, cutoff = pd.Timestamp('1999-01-04'), pd.Timestamp('2019-10-01')
+    calendar = pd.DatetimeIndex(fx.dropna().index)
+    calendar = calendar[calendar >= start]
+    if len(calendar) < 2 or calendar[0] != start or cutoff not in calendar:
+        raise ValueError('ECB calendar must include 1999-01-04 and the 2019-10-01 cutover')
+    eonia = eonia.loc[(eonia.index >= start) & (eonia.index < cutoff)]
+    estr = estr.loc[(estr.index >= cutoff) & (estr.index < calendar[-1])]
+    if estr.empty:
+        raise ValueError('€STR source contains no applicable rates')
+    rates = pd.concat([eonia, estr]).sort_index()
+    # Permit only a trailing publication lag, never fill an interior missing rate.
+    while len(calendar) > 1 and calendar[-2] not in rates.index:
+        calendar = calendar[:-1]
+    if calendar[-1] <= cutoff or (fx.index[-1] - calendar[-1]).days > 7:
+        raise ValueError('€STR source is too stale for the ECB calendar')
+    rates = rates.loc[rates.index < calendar[-1]]
+    result = compound_overnight_index(rates, calendar)
+    result.name = 'EUR_OVERNIGHT_EONIA_ESTR'
+    result.attrs = {'source_series': identifiers, 'cutover': '2019-10-01',
+                    'methodology': 'ACT/360; EONIA then €STR, base 100',
+                    'availability': 'realized accrual; not point-in time',
+                    'calendar_last_date': fx.index[-1].isoformat(),
+                    'last_date': result.index[-1].date().isoformat()}
+    return result

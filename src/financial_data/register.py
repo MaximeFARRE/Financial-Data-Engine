@@ -7,8 +7,8 @@ from urllib.parse import urlencode
 from . import database, validate
 from .api import search_catalog
 from .providers import (
-    betashares, cboe, cnn, dbnomics, eia, euronext, eurostat, fred, insee,
-    ken_french, msci, ny_fed, pink_sheet, ssga, stoxx, treasury_fiscal,
+    amundi, betashares, cboe, cnn, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
+    ken_french, msci, ny_fed, pink_sheet, safe_rate, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
 
@@ -83,7 +83,58 @@ def _register_core_catalog(item):
                     item.frequency, item.unit, metadata=details)
 
 
+def _register_safe_rate(item):
+    if item.provider_code not in safe_rate.INDICES:
+        raise ValueError("Unknown Safe Rate index")
+    database.write_series(dict(
+        series_id=item.series_id, name=item["name"], kind="macro", provider="safe_rate",
+        provider_code=item.provider_code, frequency="D", unit="index points", currency="USD",
+        value_kind="index level", adjustment="total return",
+        metadata={"source_url": "https://saferate.com/treasury/indices",
+                  "citation": "Safe Rate US Treasury Total Return Indices, Safe Rate, https://saferate.com/treasury/indices",
+                  "methodology": "Safe Rate calculated from US Treasury prices; monthly rebalanced",
+                  "publication_time": "unknown", "rights": "benchmarking permitted; index tracking license may be required"},
+    ))
+
+
+def _register_goldprice(item):
+    database.write_series(dict(
+        series_id=item.series_id, name=item["name"], kind="macro", provider="goldprice",
+        provider_code=item.provider_code, frequency="D", unit="USD per troy ounce", currency="USD",
+        value_kind="gold reference price", adjustment="not applicable",
+        metadata={"source_url": "https://goldprice.com/gold-price-history",
+                  "source_type": "third-party composite of historical LBMA fixes and Metals.dev closes",
+                  "quality": "monthly comparison with World Bank shows discrepancies; not a tradable return",
+                  "rights": "CC BY 4.0; attribution to GoldPrice.com required",
+                  "publication_time": "unknown"},
+    ))
+
+
+def _register_amundi(item):
+    isin, sep, field = item.provider_code.partition('/')
+    if not sep or isin not in amundi.PRODUCTS or field not in amundi.FIELDS:
+        raise ValueError("Unsupported Amundi product or field")
+    database.write_series(dict(
+        series_id=item.series_id, name=item["name"], kind="macro", provider="amundi",
+        provider_code=item.provider_code, frequency="D", unit="index points", currency="EUR" if field == "adjusted_nav" else None,
+        value_kind="adjusted fund NAV level" if field == "adjusted_nav" else "adjusted benchmark level",
+        adjustment="source-adjusted; methodology not fully verified",
+        metadata={"isin": isin, "source_url": "https://www.amundietf.fr/",
+                  "field": amundi.FIELDS[field], "source": "Amundi product chart",
+                  "quality": "not an exchange price; historical coverage and adjustment methodology limited",
+                  "publication_time": "unknown"},
+    ))
+
+
 _CATALOG_REGISTRARS = {
+    "amundi": _register_amundi,
+    "stockquote": lambda item: register_sp500_total_return(item.series_id),
+    "msci": lambda item: register_msci_index(item.series_id, item["name"], *item.provider_code.split("/")),
+    "safe_rate": _register_safe_rate,
+    "goldprice": _register_goldprice,
+    "yahoo": lambda item: register_yahoo_series(item.series_id, item.provider_code),
+    "fred_public": lambda item: register_fred_public(item.series_id, item.provider_code),
+    "ny_fed": lambda item: register_ny_fed_rate(item.series_id, item.provider_code),
     "betashares": lambda item: register_betashares_fund(item.series_id, item.provider_code),
     "cboe": lambda item: register_cboe_series(item.series_id, item.provider_code),
     "treasury_yields": lambda item: register_treasury_yield(item.series_id, item.provider_code),
@@ -107,6 +158,14 @@ def register_catalog(series_id):
     if len(matches) != 1:
         raise KeyError(f"Unknown catalog series: {series_id}")
     item = matches.iloc[0]
+    if item.provider == "computed" and item.series_id == "EUR_OVERNIGHT_EONIA_ESTR":
+        for source in ("ECB_EONIA_RATE", "ECB_ESTR_RATE", "ECB_EXR_D_USD_EUR_SP00_A"):
+            try:
+                from .api import metadata
+                metadata(source)
+            except KeyError:
+                register_catalog(source)
+        return
     handler = _CATALOG_REGISTRARS.get(item.provider, _register_core_catalog)
     handler(item)
 
@@ -358,6 +417,7 @@ def register_yahoo_series(series_id, ticker, *, adjustment=None):
             "adjusted_close": "split and dividend adjusted" if not is_index else "same as close or index level",
             "corporate_actions": "dividends and splits stored in corporate_actions" if not is_index else "not applicable",
             "publication_time": "unknown",
+            "quality": "Yahoo adjusted close requires independent financial validation; see research documentation",
         },
     ))
 
