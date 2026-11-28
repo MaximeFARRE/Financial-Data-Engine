@@ -72,7 +72,7 @@ def test_install_import_outside_project(tmp_path):
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     result = subprocess.run([sys.executable, "-c", "import financial_data; print(financial_data.__version__)"], cwd=tmp_path, env=env, text=True, capture_output=True, check=True)
-    assert result.stdout.strip() == "0.0.1"
+    assert result.stdout.strip() == "0.1.0"
 
 
 def test_price_corrections_and_schema_version(db):

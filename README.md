@@ -6,10 +6,10 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 
 ## Démarrage pour un autre projet Python
 
-Installer depuis la branche publiée, puis choisir un dossier de données hors du dépôt :
+Installer la version publiée, puis choisir un dossier de données hors du dépôt :
 
 ```bash
-python -m pip install 'git+https://github.com/MaximeFARRE/Financial-Data-Engine.git@feat/initial-foundations'
+python -m pip install 'git+https://github.com/MaximeFARRE/Financial-Data-Engine.git@v0.1.0'
 export FINANCIAL_DATA_HOME="$HOME/.financial_data"
 # Initialise seulement si nécessaire, enregistre ces séries et les synchronise.
 financial-data setup AMUNDI_LQQ_ADJUSTED_NAV SAFE_RATE_0710 GOLDPRICE_GOLD_USD EUR_OVERNIGHT_EONIA_ESTR YAHOO_VUSTX
@@ -432,3 +432,9 @@ monetaire_eur = fd.get('EUR_OVERNIGHT_EONIA_ESTR')  # calcul local sur les derni
 `fd.eur_overnight_index(refresh=True)` synchronise les sources, puis calcule l'indice ; sans `refresh`, cette fonction et `get` ne font pas de requête réseau. Le calcul refuse les trous de taux selon le calendrier BCE fourni, et la série est rétrospective, non PIT. Les métadonnées du résultat indiquent le raccord et les bornes. `fd.sync()` met à jour les sources déjà enregistrées ; l'indice est recalculé à la lecture.
 
 `health()` expose premières et dernières dates, nombre d'observations, devise, nature, ajustement, ancienneté et alertes des journaux, y compris les anomalies historiques ; une ancienne alerte n'est pas effacée automatiquement par une synchronisation incrémentale. `ensure()` retourne également `quality_issues`. Une réussite de téléchargement n'équivaut pas à une validation financière. Voir [l'exemple de lecture multi-actifs](examples/portfolio_multi_asset.py) et le [rapport de validation](docs/RECHERCHE_MULTI_ACTIFS.md).
+
+### Sauvegarde et actualisation sur macOS
+
+La sauvegarde doit être créée hors synchronisation et avec une connexion DuckDB exclusive : effectuer `CHECKPOINT`, copier le fichier `.duckdb` alors que cette connexion est ouverte, puis fermer la connexion. Vérifier la copie par une ouverture en lecture seule et conserver une copie sur un autre support. Ne pas copier une base en cours d'écriture sans ces précautions. Les fichiers, clés et sauvegardes restent hors Git.
+
+Un LaunchAgent utilisateur peut exécuter chaque jour le binaire installé `financial-data sync --due` avec `FINANCIAL_DATA_HOME` et les clés nécessaires dans son environnement. Contrôler `launchctl print gui/$(id -u)/com.financial-data-engine.sync` et `financial-data health`. Les historiques ne sont pas tous revérifiés chaque jour : effectuer périodiquement un `financial-data sync --full ID...` ciblé, par petits lots.

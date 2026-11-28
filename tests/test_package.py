@@ -4,4 +4,4 @@
 def test_import():
     import financial_data
 
-    assert financial_data.__version__ == "0.0.1"
+    assert financial_data.__version__ == "0.1.0"

@@ -22,7 +22,7 @@ from .sync import (
     search_ecb, search_fred, status, sync, sync_vintage,
 )
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 __all__ = [
     "eur_overnight_index", "ensure", "init", "migrate", "get", "get_prices", "get_corporate_actions", "health",
     "metadata", "search", "search_catalog", "search_dbnomics", "search_ecb",

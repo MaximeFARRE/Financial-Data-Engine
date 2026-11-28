@@ -96,7 +96,7 @@ def _request(url, *, payload=None):
         _last_request = time.monotonic()
         try:
             agent = ("Mozilla/5.0" if url.startswith(("https://saferate.com/", "https://goldprice.com/")) else
-                     requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.0.1")
+                     requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.1.0")
             response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
                         requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
         except requests.RequestException:
