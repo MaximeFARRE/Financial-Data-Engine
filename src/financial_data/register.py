@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from . import database, validate
 from .api import search_catalog
 from .providers import (
-    cboe, cnn, dbnomics, eia, euronext, eurostat, fred, insee,
+    betashares, cboe, cnn, dbnomics, eia, euronext, eurostat, fred, insee,
     ken_french, msci, ny_fed, pink_sheet, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
@@ -84,6 +84,7 @@ def _register_core_catalog(item):
 
 
 _CATALOG_REGISTRARS = {
+    "betashares": lambda item: register_betashares_fund(item.series_id, item.provider_code),
     "cboe": lambda item: register_cboe_series(item.series_id, item.provider_code),
     "treasury_yields": lambda item: register_treasury_yield(item.series_id, item.provider_code),
     "ken_french": lambda item: register_french_series(item.series_id, item.provider_code),
@@ -391,10 +392,49 @@ def register_stooq_series(series_id, name, provider_code, currency):
     ))
 
 
+def register_betashares_fund(series_id, ticker):
+    """Register an issuer-published fund total-return level, not a market price."""
+    _require_id(series_id)
+    if ticker not in betashares.FUNDS:
+        raise ValueError('Unsupported Betashares fund')
+    name, hedged = betashares.FUNDS[ticker]
+    details = {
+        'GGUS': {'management': 'active', 'leverage': 'variable, internally geared; not a fixed daily multiple'},
+        'OOO': {'exposure': 'synthetic exposure to crude oil futures'},
+        'QAU': {'exposure': 'physical gold bullion'},
+    }.get(ticker, {})
+    database.write_series(dict(
+        series_id=series_id, name='Betashares ' + name, kind='macro', provider='betashares',
+        provider_code=ticker, frequency='D', unit='index points', currency='AUD',
+        value_kind='fund NAV total return index', adjustment='distributions reinvested',
+        metadata={
+            'source_url': 'https://www.betashares.com.au/wp-admin/admin-ajax.php?action=fund_nav_csv&ticker=' + ticker,
+            'source': 'Betashares', 'ticker': ticker, 'listing': 'ASX',
+            'currency_hedged_to_aud': hedged,
+            'method': 'issuer total fund return based on NAV after management costs with distributions reinvested',
+            'limitations': 'not an exchange price; excludes brokerage, bid-ask spread and investor taxes',
+            'publication_time': 'unknown',
+            **details,
+        },
+    ))
+
+
 def register_cboe_series(series_id, provider_code):
-    """Register a Cboe volatility index as closing levels in index points."""
-    if not isinstance(series_id, str) or not series_id.strip() or provider_code not in ("VIX", "VIX3M", "VIX9D", "VVIX"):
-        raise ValueError("Provide an identifier and one of VIX, VIX3M, VIX9D or VVIX")
+    """Register a supported Cboe volatility or strategy index."""
+    if not isinstance(series_id, str) or not series_id.strip() or provider_code not in cboe._COLUMNS:
+        raise ValueError("Provide an identifier and a supported Cboe index")
+    if provider_code in cboe.STRATEGY_INDICES:
+        name, launch = cboe.STRATEGY_INDICES[provider_code]
+        database.write_series(dict(
+            series_id=series_id, name=name, kind="market", provider="cboe",
+            provider_code=provider_code, frequency="D", unit="index points", currency="USD",
+            value_kind="strategy index level", adjustment="total return",
+            metadata={"source_url": f"https://www.cboe.com/us/indices/dashboard/{provider_code}/",
+                      "launch_date": launch, "pre_launch_history": "back-tested",
+                      "investability": "hypothetical benchmark, not a traded fund; costs may differ",
+                      "publication_time": "unknown"},
+        ))
+        return
     database.write_series(dict(
         series_id=series_id, name=f"Cboe {provider_code}", kind="market", provider="cboe",
         provider_code=provider_code, frequency="D", unit="index points", value_kind="implied volatility index",

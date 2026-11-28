@@ -112,6 +112,14 @@ Les séries FRED accessibles par page et CSV publics peuvent être enregistrées
 
 ## 4. Calendriers, fréquences et trous de données
 
+Les indices Betashares de rendement total des fonds sont calculés par l'émetteur en AUD sur la NAV, après frais de gestion et avec distributions réinvesties. Ils ne sont ni des prix cotés ni des indices de référence ; l'éventuelle couverture de change est indiquée en métadonnées. La date courante à Sydney est exclue et `as_of` n'est pas disponible. Les conditions du fournisseur limitent l'usage à la référence personnelle et le site indique s'adresser aux résidents australiens ; vérifier les droits applicables.
+
+Les portefeuilles de recherche Kenneth French taille/value comprennent les zones développées hors États-Unis, Japon et Asie-Pacifique hors Japon. Ils sont exprimés en rendement quotidien simple en pourcentage et en USD, dividendes inclus ; ils ne sont pas des ETF ou des niveaux d'indices négociables.
+
+Dix portefeuilles industriels américains Kenneth French sont disponibles en rendements quotidiens simples pondérés par capitalisation. Les secteurs suivent les codes SIC de la source, pas GICS ; ces portefeuilles de recherche ne modélisent pas les frais de transaction réels et ne sont pas des fonds cotés.
+
+Les indices de stratégie Cboe pris en charge sont des niveaux Total Return de stratégies hypothétiques ; leur date de lancement et le caractère rétrospectif de l'historique antérieur figurent dans les métadonnées. Le CSV peut offrir une couverture plus courte que l'historique annoncé par Cboe.
+
 - Marchés : séries cotées uniquement sur les séances pertinentes ; week-ends et jours fériés absents normalement.
 - Macro : observation mensuelle/trimestrielle avec date/période de référence, pas de duplication quotidienne implicite.
 - Distinguer **jour non coté**, **séance manquante**, **suspension**, **absence légitime d'une valeur** et **erreur de récupération**.

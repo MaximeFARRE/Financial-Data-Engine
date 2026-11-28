@@ -12,7 +12,7 @@ import requests
 from . import database, register as _register, validate
 from .api import metadata, search_catalog
 from .providers import (
-    alpha_vantage, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat,
+    alpha_vantage, betashares, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat,
     frankfurter, fred, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
     ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
@@ -28,6 +28,7 @@ PROVIDERS = {
     "eia": eia.fetch,
     "insee": insee.fetch,
     "ken_french": ken_french.fetch,
+    "betashares": betashares.fetch,
     "alpha_vantage": _DEFAULT_AV_FETCH,
     "dbnomics": dbnomics.fetch,
     "stooq": stooq.fetch,
@@ -258,6 +259,8 @@ def _window(rows, field, start, end):
 def _sync_market(series_id, info, provider, start, end, full, started):
     rule = _MARKET_RULES[provider]
     expected_adj = rule.get("adjustment")
+    if provider == "cboe" and info["provider_code"] in cboe.STRATEGY_INDICES:
+        expected_adj = "total return"
     if info["kind"] != "market" or info["frequency"] != "D" or (expected_adj and info["adjustment"] != expected_adj):
         raise ValueError("Market series definition does not match provider")
     arg = full if rule.get("pass_full") else start
@@ -301,7 +304,7 @@ def _sync_macro(series_id, info, provider, start, end, started, request_shared):
             raise ValueError(f"{provider} series definition changed; review before syncing")
     if rule.get("check_unit", True) and data["unit"] != info["unit"]:
         raise ValueError("Provider frequency or unit differs from registered definition")
-    quality = validate.observations(data["observations"])
+    quality = validate.observations(data["observations"], relative_moves=provider != "ken_french")
     rows = _window(data["observations"], "observation_date", start, end)
     if rule.get("merge_quality") and "quality" in data:
         quality.update(data["quality"])

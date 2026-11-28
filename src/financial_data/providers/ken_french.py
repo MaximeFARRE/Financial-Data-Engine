@@ -17,6 +17,10 @@ FILES = {
     '6_Portfolios_2x3_daily': ('SMALL LoBM', 'ME1 BM2', 'SMALL HiBM', 'BIG LoBM', 'ME2 BM2', 'BIG HiBM'),
     'Developed_6_Portfolios_ME_BE-ME_daily': ('SMALL LoBM', 'ME1 BM2', 'SMALL HiBM', 'BIG LoBM', 'ME2 BM2', 'BIG HiBM'),
     'Europe_6_Portfolios_ME_BE-ME_daily': ('SMALL LoBM', 'ME1 BM2', 'SMALL HiBM', 'BIG LoBM', 'ME2 BM2', 'BIG HiBM'),
+    'Developed_ex_US_6_Portfolios_ME_BE-ME_daily': ('SMALL LoBM', 'ME1 BM2', 'SMALL HiBM', 'BIG LoBM', 'ME2 BM2', 'BIG HiBM'),
+    'Japan_6_Portfolios_ME_BE-ME_daily': ('SMALL LoBM', 'ME1 BM2', 'SMALL HiBM', 'BIG LoBM', 'ME2 BM2', 'BIG HiBM'),
+    'Asia_Pacific_ex_Japan_6_Portfolios_ME_BE-ME_daily': ('SMALL LoBM', 'ME1 BM2', 'SMALL HiBM', 'BIG LoBM', 'ME2 BM2', 'BIG HiBM'),
+    '12_Industry_Portfolios_daily': ('NoDur', 'Durbl', 'Manuf', 'Enrgy', 'Chems', 'BusEq', 'Telcm', 'Utils', 'Shops', 'Hlth', 'Money', 'Other'),
 }
 
 

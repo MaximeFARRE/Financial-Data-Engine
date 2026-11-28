@@ -29,6 +29,21 @@ def test_value_weight_table_missing_values_and_no_lookahead_dates():
         ken_french.fetch(code, None, lambda _: equal_only)
 
 
+@pytest.mark.parametrize('region', ['Developed_ex_US', 'Japan', 'Asia_Pacific_ex_Japan'])
+def test_additional_regional_value_portfolios(region):
+    body = zipped('Average Value Weighted Returns -- Daily\n,SMALL LoBM,ME1 BM2,SMALL HiBM,BIG LoBM,ME2 BM2,BIG HiBM\n20080102,1,2,3,4,5,6\n')
+    result = ken_french.fetch(region + '_6_Portfolios_ME_BE-ME_daily/SMALL HiBM', None, lambda _: body)
+    assert result['unit'] == 'percent daily return'
+    assert result['observations'][0]['value'] == 3
+
+
+def test_industry_returns_select_value_weighted_column():
+    body = zipped('Average Value Weighted Returns -- Daily\n,NoDur,Durbl,Manuf,Enrgy,Chems,BusEq,Telcm,Utils,Shops,Hlth,Money,Other\n19260701,1,2,3,4,5,6,7,8,9,10,11,12\n')
+    data = ken_french.fetch('12_Industry_Portfolios_daily/Hlth', None, lambda _: body)
+    assert data['observations'][0]['value'] == 10
+    assert data['observations'][0]['observation_date'] == '1926-07-01'
+
+
 def test_sync_idempotence_correction_and_source_failure(tmp_path, monkeypatch):
     monkeypatch.setenv('FINANCIAL_DATA_HOME', str(tmp_path)); fd.init()
     fd.register_french_series('VALUE', 'F-F_Research_Data_Factors_daily/HML')
@@ -36,7 +51,9 @@ def test_sync_idempotence_correction_and_source_failure(tmp_path, monkeypatch):
     def request(url):
         return zipped(',Mkt-RF,SMB,HML,RF\n20200102,1,2,' + state['value'] + ',0.01\n')
     monkeypatch.setattr(sync_module, '_request', request)
-    assert fd.sync('VALUE', full=True)[0]['rows_new'] == 1
+    first = fd.sync('VALUE', full=True)[0]
+    assert first['rows_new'] == 1
+    assert first['quality']['extreme_moves'] == 'not checked: values are returns, not levels'
     assert fd.sync('VALUE', full=True)[0]['rows_ignored'] == 1
     state['value'] = '0.4'
     assert fd.sync('VALUE', full=True)[0]['rows_modified'] == 1

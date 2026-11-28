@@ -8,6 +8,24 @@ from zoneinfo import ZoneInfo
 
 _COLUMNS = {"VIX": "CLOSE", "VIX3M": "CLOSE", "VIX9D": "CLOSE", "VVIX": "VVIX"}
 
+# Name and official launch date; observations before launch are back-tested.
+STRATEGY_INDICES = {
+    "BXM": ("Cboe S&P 500 BuyWrite", "2002-03-22"),
+    "BXY": ("Cboe S&P 500 2% OTM BuyWrite", "2009-09-18"),
+    "BXMD": ("Cboe S&P 500 30-Delta BuyWrite", "2015-08-03"),
+    "BXD": ("Cboe DJIA BuyWrite", "2005-01-31"),
+    "BXR": ("Cboe Russell 2000 BuyWrite", "2004-06-18"),
+    "BXRD": ("Cboe Russell 2000 30-Delta BuyWrite", "2015-11-23"),
+    "PPUT": ("Cboe S&P 500 5% Put Protection", "2015-08-03"),
+    "PUTR": ("Cboe Russell 2000 PutWrite", "2015-11-23"),
+    "PUTY": ("Cboe S&P 500 2% OTM PutWrite", "2019-02-15"),
+    "PTLT": ("Cboe 20+ Year Treasury Bond PutWrite", "2021-03-31"),
+    "WPTR": ("Cboe Russell 2000 One-Week PutWrite", "2015-11-23"),
+    "WPUT": ("Cboe S&P 500 One-Week PutWrite", "2015-08-03"),
+    "PWT": ("Cboe S&P 500 PutWrite T-W", "2007-06-15"),
+}
+_COLUMNS.update({code: code for code in STRATEGY_INDICES})
+
 
 def fetch(code, start, request):
     if code not in _COLUMNS:

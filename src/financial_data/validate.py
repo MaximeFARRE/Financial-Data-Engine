@@ -4,7 +4,7 @@ from datetime import date
 import math
 
 
-def observations(rows):
+def observations(rows, *, relative_moves=True):
     seen = set()
     missing = 0
     ordered = []
@@ -22,10 +22,13 @@ def observations(rows):
             ordered.append((day, float(value)))
     ordered.sort(key=lambda item: item[0])
     extreme = []
-    for (_, prev_val), (day, cur_val) in zip(ordered, ordered[1:]):
-        if prev_val > 0 and cur_val > 0 and abs(cur_val / prev_val - 1.0) > 0.5:
-            extreme.append(day.isoformat())
+    if relative_moves:
+        for (_, prev_val), (day, cur_val) in zip(ordered, ordered[1:]):
+            if prev_val > 0 and cur_val > 0 and abs(cur_val / prev_val - 1.0) > 0.5:
+                extreme.append(day.isoformat())
     quality = {"missing_values": missing, "continuity": "not checked: no reliable calendar"}
+    if not relative_moves:
+        quality["extreme_moves"] = "not checked: values are returns, not levels"
     if extreme:
         quality["extreme_moves"] = {"count": len(extreme), "sample_dates": extreme[:5]}
     return quality

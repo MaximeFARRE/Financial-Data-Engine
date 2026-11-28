@@ -32,6 +32,19 @@ def test_cboe_vvix_and_bad_csv():
         cboe.fetch('VIX', None, lambda url: b'error')
 
 
+def test_cboe_strategy_definition_and_sync(db, monkeypatch):
+    monkeypatch.setattr(sync_module, '_request', lambda url: b'DATE,BXY\n01/02/2008,200\n01/03/2008,201\n')
+    fd.register_cboe_series('BUYWRITE', 'BXY')
+    info = fd.metadata('BUYWRITE')
+    assert info['adjustment'] == 'total return'
+    assert info['currency'] == 'USD'
+    assert info['metadata']['launch_date'] == '2009-09-18'
+    assert info['metadata']['pre_launch_history'] == 'back-tested'
+    assert fd.sync('BUYWRITE', full=True)[0]['rows_new'] == 2
+    assert fd.sync('BUYWRITE', full=True)[0]['rows_ignored'] == 2
+    assert list(fd.get('BUYWRITE')) == [200, 201]
+
+
 def test_sync_idempotence_corrections_and_missing_sessions(db, monkeypatch):
     state = {'v': '11'}
     def request(url):
