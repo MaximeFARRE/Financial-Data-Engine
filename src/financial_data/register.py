@@ -8,7 +8,7 @@ from . import database, validate
 from .api import search_catalog
 from .providers import (
     amundi, betashares, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
-    ken_french, msci, ny_fed, pink_sheet, safe_rate, ssga, stoxx, treasury_fiscal,
+    ken_french, msci, ny_fed, pink_sheet, safe_rate, sec_edgar, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
 
@@ -149,6 +149,9 @@ _CATALOG_REGISTRARS = {
     "cftc_cot": lambda item: register_cftc_cot(item.series_id, item["name"], item.provider_code),
     "damodaran": lambda item: register_damodaran_series(item.series_id, item.provider_code),
     "cleveland_fed": lambda item: register_cleveland_fed_series(item.series_id, item.provider_code),
+    "sec_edgar": lambda item: register_sec_edgar(item.series_id, *item.provider_code.split("/")[:1], item.provider_code.split("/")[2],
+                                                 taxonomy=item.provider_code.split("/")[1], unit=item.provider_code.split("/")[3],
+                                                 period=item.provider_code.split("/")[4], name=item["name"]),
 }
 
 
@@ -592,5 +595,41 @@ def register_cleveland_fed_series(series_id, code):
             "sheet": sheet_name,
             "source_column": column_name,
             "publication_time": "unknown (model estimate; may be re-estimated; not point-in-time)",
+        },
+    ))
+
+
+def register_sec_edgar(series_id, ticker_or_cik, concept, *, taxonomy="us-gaap", unit="USD", period="annual", name=None):
+    """Register one SEC EDGAR XBRL company concept series after validating its live payload."""
+    _require_id(series_id)
+    if not isinstance(ticker_or_cik, str) or not ticker_or_cik.strip():
+        raise ValueError("A US ticker or 10-digit SEC CIK is required")
+    raw_id = ticker_or_cik.strip()
+    if re.fullmatch(r"\d{1,10}", raw_id):
+        cik = raw_id.zfill(10)
+        entity_title = None
+    else:
+        cik, entity_title = sec_edgar.lookup_cik(raw_id, _request)
+    code = f"{cik}/{taxonomy}/{concept}/{unit}/{period}"
+    _, _, _, _, _, frequency = sec_edgar.parse_code(code)
+    data = sec_edgar.fetch(code, None, _request)
+    validate.observations(data["observations"])
+    entity = data.get("entity_name") or entity_title or f"CIK {cik}"
+    label = data.get("label") or concept
+    series_name = name.strip() if isinstance(name, str) and name.strip() else f"{entity} — {label} ({period})"
+    currency = "USD" if unit == "USD" else None
+    database.write_series(dict(
+        series_id=series_id, name=series_name, kind="macro",
+        provider="sec_edgar", provider_code=code, frequency=frequency,
+        unit=unit, currency=currency, value_kind=f"SEC XBRL {data['fact_kind']} ({period})",
+        metadata={
+            "cik": cik,
+            "entity_name": entity,
+            "taxonomy": taxonomy,
+            "concept": concept,
+            "period": period,
+            "fact_kind": data["fact_kind"],
+            "vintage_date_meaning": "SEC filing date (filed); intraday timestamp not assumed",
+            "source_url": f"{sec_edgar.CONCEPT_BASE}CIK{cik}/{taxonomy}/{concept}.json",
         },
     ))

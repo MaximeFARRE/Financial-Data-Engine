@@ -14,7 +14,7 @@ from .api import metadata, search_catalog
 from .providers import (
     alpha_vantage, amundi, betashares, bis, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, ecb, eia, euronext, eurostat,
     frankfurter, fred, goldprice, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
-    safe_rate, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
+    safe_rate, sec_edgar, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
 )
 
@@ -54,6 +54,7 @@ PROVIDERS = {
     "cftc_cot": cftc_cot.fetch,
     "damodaran": damodaran.fetch,
     "cleveland_fed": cleveland_fed.fetch,
+    "sec_edgar": sec_edgar.fetch,
 }
 
 _MARKET_RULES = {
@@ -74,6 +75,7 @@ _MACRO_RULES = {
     "cftc_cot": {"shared_http": True},
     "damodaran": {"shared_http": True},
     "cleveland_fed": {"shared_http": True},
+    "sec_edgar": {"shared_http": True},
     "cnn_mirror": {"merge_quality": True},
     "dbnomics": {"check_definition": True, "check_unit": False, "caller_unit": True},
     "world_bank": {"check_definition": True, "check_unit": False, "caller_unit": True},
@@ -101,8 +103,13 @@ def _request(url, *, payload=None):
         time.sleep(max(0, interval - (time.monotonic() - _last_request)))
         _last_request = time.monotonic()
         try:
-            agent = ("Mozilla/5.0" if url.startswith(("https://saferate.com/", "https://goldprice.com/")) else
-                     requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/") else "financial-data-engine/0.1.0")
+            agent = (
+                os.environ.get("SEC_EDGAR_USER_AGENT", "FinancialDataEngine/0.1.0 (contact@financial-data-engine.local)")
+                if url.startswith(("https://data.sec.gov/", "https://www.sec.gov/"))
+                else "Mozilla/5.0" if url.startswith(("https://saferate.com/", "https://goldprice.com/"))
+                else requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/")
+                else "financial-data-engine/0.1.0"
+            )
             response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
                         requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
         except requests.RequestException:
