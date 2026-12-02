@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from . import database, validate
 from .api import search_catalog
 from .providers import (
-    amundi, betashares, cboe, cnn, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
+    amundi, betashares, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
     ken_french, msci, ny_fed, pink_sheet, safe_rate, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
@@ -146,6 +146,9 @@ _CATALOG_REGISTRARS = {
     "eurostat": _register_eurostat_catalog,
     "world_bank": _register_catalog_with_definition,
     "eia": _register_catalog_with_definition,
+    "cftc_cot": lambda item: register_cftc_cot(item.series_id, item["name"], item.provider_code),
+    "damodaran": lambda item: register_damodaran_series(item.series_id, item.provider_code),
+    "cleveland_fed": lambda item: register_cleveland_fed_series(item.series_id, item.provider_code),
 }
 
 
@@ -529,5 +532,65 @@ def register_cboe_put_call(series_id, code):
             "source_url": "https://www.cboe.com/us/options/market_statistics/historical_data/",
             "coverage": "archives to 2019-10-04; later dates only when collected or explicitly backfilled",
             "publication_time": "unknown", "note": "Cboe scope and product definitions may change over time",
+        },
+    ))
+
+
+def register_cftc_cot(series_id, name, provider_code):
+    """Register one weekly CFTC Commitments of Traders positioning series."""
+    _require_id(series_id)
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("A series name is required")
+    dataset, contract, field, unit, value_kind, _ = cftc_cot.parse_code(provider_code)
+    database.write_series(dict(
+        series_id=series_id, name=name.strip(), kind="macro",
+        provider="cftc_cot", provider_code=provider_code, frequency="W",
+        unit=unit, value_kind=value_kind,
+        metadata={
+            "dataset": dataset,
+            "cftc_contract_market_code": contract,
+            "field": field,
+            "date_type": "tuesday_positioning_date",
+            "publication_time": "unknown (typically released Friday 15:30 ET; not point-in-time)",
+            "source_url": f"{cftc_cot.BASE}{cftc_cot.DATASETS[dataset]}.json",
+        },
+    ))
+
+
+def register_damodaran_series(series_id, code):
+    """Register one annual Aswath Damodaran (NYU Stern) US valuation / implied ERP series."""
+    _require_id(series_id)
+    if not isinstance(code, str) or code not in damodaran.SERIES:
+        raise ValueError("Unsupported Damodaran series code")
+    column_name, unit, value_kind = damodaran.SERIES[code]
+    database.write_series(dict(
+        series_id=series_id, name=f"Damodaran US S&P 500 — {column_name}", kind="macro",
+        provider="damodaran", provider_code=code, frequency="A",
+        unit=unit, currency="USD" if "USD" in unit else None, value_kind=value_kind,
+        metadata={
+            "source_url": damodaran.URL,
+            "source": "Aswath Damodaran (NYU Stern)",
+            "source_column": column_name,
+            "publication_time": "unknown (annual update; not point-in-time)",
+        },
+    ))
+
+
+def register_cleveland_fed_series(series_id, code):
+    """Register one monthly Cleveland Fed model inflation expectation or real rate series."""
+    _require_id(series_id)
+    if not isinstance(code, str) or code not in cleveland_fed.SERIES:
+        raise ValueError("Unsupported Cleveland Fed series code")
+    sheet_name, column_name, unit, value_kind = cleveland_fed.SERIES[code]
+    database.write_series(dict(
+        series_id=series_id, name=f"Cleveland Fed — {column_name}", kind="macro",
+        provider="cleveland_fed", provider_code=code, frequency="M",
+        unit=unit, value_kind=value_kind,
+        metadata={
+            "source_url": cleveland_fed.URL,
+            "source": "Federal Reserve Bank of Cleveland",
+            "sheet": sheet_name,
+            "source_column": column_name,
+            "publication_time": "unknown (model estimate; may be re-estimated; not point-in-time)",
         },
     ))

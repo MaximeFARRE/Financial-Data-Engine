@@ -12,7 +12,7 @@ import requests
 from . import database, register as _register, validate
 from .api import metadata, search_catalog
 from .providers import (
-    alpha_vantage, amundi, betashares, bis, cboe, cnn, dbnomics, ecb, eia, euronext, eurostat,
+    alpha_vantage, amundi, betashares, bis, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, ecb, eia, euronext, eurostat,
     frankfurter, fred, goldprice, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
     safe_rate, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
@@ -51,6 +51,9 @@ PROVIDERS = {
     "safe_rate": safe_rate.fetch,
     "goldprice": goldprice.fetch,
     "yahoo": yahoo.fetch,
+    "cftc_cot": cftc_cot.fetch,
+    "damodaran": damodaran.fetch,
+    "cleveland_fed": cleveland_fed.fetch,
 }
 
 _MARKET_RULES = {
@@ -68,6 +71,9 @@ _MACRO_RULES = {
     "ken_french": {"shared_http": True},
     "cboe_put_call": {"shared_http": True, "merge_quality": True},
     "pink_sheet": {"shared_http": True},
+    "cftc_cot": {"shared_http": True},
+    "damodaran": {"shared_http": True},
+    "cleveland_fed": {"shared_http": True},
     "cnn_mirror": {"merge_quality": True},
     "dbnomics": {"check_definition": True, "check_unit": False, "caller_unit": True},
     "world_bank": {"check_definition": True, "check_unit": False, "caller_unit": True},

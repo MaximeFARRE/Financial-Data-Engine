@@ -2,7 +2,7 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE/EIA, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
+> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE/EIA/CFTC COT/Damodaran/Cleveland Fed, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
 
 ## Démarrage pour un autre projet Python
 
@@ -224,6 +224,19 @@ Les paramètres de fréquence et d'unité restent ceux de la série enregistrée
 ### Sentiment CNN et ratios put/call Cboe
 
 `fd.register_catalog("CNN_FEAR_GREED")` enregistre le score CNN 0–100 ; `fd.sync("CNN_FEAR_GREED", full=True)` lit un [miroir tiers](https://github.com/whit3rabbit/fear-greed-data) depuis 2011. Avant le 1er février 2021, l'historique est une compilation de sources tierces : sa correspondance avec CNN n'est pas garantie. Après cette date, il s'agit d'un miroir non officiel de CNN ; les corrections ou changements de méthode à la source restent possibles. La provenance de chaque segment est conservée dans le statut des observations. Il ne s'agit ni d'un historique officiel de vintages ni d'une garantie de disponibilité intrajournalière.
+
+### Positionnement futures CFTC COT, valorisations Damodaran et anticipations Cleveland Fed
+
+```python
+fd.register_cftc_cot("COT_SP500_LEV_NET", "CFTC E-mini S&P 500 Leveraged Money Net", "tff/13874A/lev_money_net")
+fd.register_damodaran_series("DAMODARAN_IMPLIED_ERP_FCFE", "implied_erp_fcfe")
+fd.register_cleveland_fed_series("CLEVFED_EXP_INF_10Y", "exp_inf_10y")
+print(fd.sync(["COT_SP500_LEV_NET", "DAMODARAN_IMPLIED_ERP_FCFE", "CLEVFED_EXP_INF_10Y"], full=True))
+```
+
+* **CFTC COT (`cftc_cot`)** : API publique Socrata sans clé pour les rapports hebdomadaires *Traders in Financial Futures* (`tff`, ressource `gpe5-46if`) et *Disaggregated* (`disagg`, ressource `72hh-3qpy`) en futures uniquement. La date stockée est la **date de positionnement du mardi** (`report_date_as_yyyy_mm_dd`), distincte de la publication (habituellement le vendredi à 15h30 ET) ; `as_of` n'est pas disponible. Plusieurs champs d'un même contrat partagent la même requête réseau lors d'un `sync`.
+* **Damodaran (`damodaran`)** : séries annuelles S&P 500 (prime de risque implicite FCFE/DDM, *earnings yield*, *dividend yield*, bénéfices et rachats d'actions depuis 1960) extraites du classeur public `histimpl.xlsx` de NYU Stern. Les ratios sont conservés en décimal (`ratio (decimal)`), sans remise à l'échelle implicite ni historique `as_of`.
+* **Cleveland Fed (`cleveland_fed`)** : modèle mensuel d'anticipations d'inflation (1 à 30 ans), primes de risque réelle et d'inflation à 10 ans, et taux réels (1 mois, 1 an, 10 ans) depuis 1982, extraits du classeur public `inflation-expectations.xlsx`. Les unités propres à chaque feuille (`ratio (decimal)` ou `percent`) sont conservées telles quelles ; il s'agit d'estimations modélisées susceptibles d'être réestimées (`as_of` indisponible).
 
 `fd.register_catalog("CBOE_PUT_CALL_TOTAL")` et les variantes `INDEX`, `EQUITY`, `ETP` et `SPX` donnent le rapport **volume de puts / volume de calls**, pas l'open interest. Les archives Cboe sont figées au 4 octobre 2019 : TOTAL commence en 1995, INDEX et EQUITY en 2003, ETP en 2006 et SPX en 2010. Pour TOTAL, INDEX, EQUITY et ETP, le premier chargement ajoute la dernière séance américaine disponible aux archives. Les synchronisations incrémentales rattrapent ensuite les séances depuis la dernière date stockée. Le trou initial entre l’archive et la première séance collectée se comble par une opération explicite. Pour les récupérer explicitement, utiliser par exemple `fd.backfill_cboe_put_call("CBOE_PUT_CALL_TOTAL", "2026-11-01", "2026-11-20")` : une requête par jour ouvré est effectuée. Les jours fériés sont contrôlés auprès de Cboe. Le SPX archivé n'est pas raccordé à l'agrégat actuel SPX+SPXW+SPXO, de définition différente. Les observations manquantes et les changements de périmètre restent à examiner ; aucun calendrier complet n'est garanti.
 
