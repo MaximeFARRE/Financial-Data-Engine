@@ -19,7 +19,12 @@ def fixed_today(monkeypatch):
 
 def test_archive_nulls_and_curve_types():
     archive = b'Date,2 Yr,10 Yr\n12/31/24,N/A,4.38\n12/30/24,4.2,4.2\n'
-    data = treasury_yields.fetch('nominal/10Y', '2024-01-01', lambda url: archive if '.csv' in url else XML.replace(b'2025-01-02', b'2026-01-02') if '2026' in url else XML)
+    urls = []
+    def fake_request(url):
+        urls.append(url)
+        return archive if '.csv' in url else XML.replace(b'2025-01-02', b'2026-01-02') if '2026' in url else XML
+    data = treasury_yields.fetch('nominal/10Y', '2024-01-01', fake_request)
+    assert any(u.endswith('/daily-treasury-rate-archives/par-yield-curve-rates-2026.xml') for u in urls)
     assert data['observations'][0]['value'] == 4.38
     assert data['unit'] == 'percent per annum'
     with pytest.raises(ValueError):

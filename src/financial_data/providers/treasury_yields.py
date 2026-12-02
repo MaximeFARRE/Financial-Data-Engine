@@ -3,7 +3,6 @@
 import csv
 from datetime import date, datetime
 from io import StringIO
-from urllib.parse import urlencode
 from xml.etree import ElementTree
 
 NOMINAL = {'1M': ('1 Mo', 'BC_1MONTH'), '2M': ('2 Mo', 'BC_2MONTH'),
@@ -37,12 +36,12 @@ def fetch(code, start, request):
             if day >= start:
                 raw = row[column].strip()
                 rows.append({'observation_date': day, 'value': None if raw in ('', 'N/A') else float(raw), 'status': None})
-    feed = 'daily_treasury_yield_curve' if kind == 'nominal' else 'daily_treasury_real_yield_curve'
+    archive_base = 'par-yield-curve-rates' if kind == 'nominal' else 'par-real-yield-curve-rates'
     atom = '{http://www.w3.org/2005/Atom}'
     meta = '{http://schemas.microsoft.com/ado/2007/08/dataservices/metadata}'
     data_ns = '{http://schemas.microsoft.com/ado/2007/08/dataservices}'
     for year in range(max(2025, start_year), date.today().year + 1):
-        url = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?' + urlencode({'data': feed, 'field_tdr_date_value': year})
+        url = f'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/{archive_base}-{year}.xml'
         root = ElementTree.fromstring(request(url))
         if root.tag != atom + 'feed':
             raise ValueError('Invalid Treasury yield feed')
