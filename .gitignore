@@ -27,6 +27,7 @@ dist/
 *.db-wal
 data/
 backups/
+docs/INVENTAIRE_ALLOCATION.md
 
 # OS / IDE
 .DS_Store

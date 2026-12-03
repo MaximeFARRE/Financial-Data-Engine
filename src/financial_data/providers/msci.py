@@ -8,9 +8,11 @@ from urllib.parse import urlencode
 
 def fetch(code, start, request):
     parts = code.split('/') if isinstance(code, str) else []
-    if len(parts) != 3 or not re.fullmatch(r'\d+', parts[0]) or parts[1] not in ('NETR', 'GRTR') or parts[2] not in ('USD', 'EUR'):
-        raise ValueError('MSCI code must be INDEX/NETR-or-GRTR/USD-or-EUR')
+    if len(parts) != 3 or not re.fullmatch(r'\d+', parts[0]) or parts[1] not in ('NETR', 'GRTR', 'DHED') or parts[2] not in ('USD', 'EUR'):
+        raise ValueError('MSCI code must be INDEX/NETR-or-GRTR-or-DHED/USD-or-EUR')
     index, variant, currency = parts
+    if variant == 'DHED' and (index not in ('124086', '124066') or currency != 'EUR'):
+        raise ValueError('Unsupported MSCI hedged index or currency')
     first = max(date.fromisoformat(start) if start else date(1997, 1, 1), date(1997, 1, 1))
     params = {'index_codes': index, 'index_variant': variant, 'currency_symbol': currency,
               'data_frequency': 'DAILY', 'start_date': first.strftime('%Y%m%d'),

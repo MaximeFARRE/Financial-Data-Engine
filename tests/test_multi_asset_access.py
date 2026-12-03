@@ -30,6 +30,34 @@ def test_amundi_catalog_register_sync_and_provider_guards(tmp_path, monkeypatch)
         amundi.fetch('FR0010342592/adjusted_nav', None, lambda u, payload: amundi_response('FR0010755611'))
 
 
+def test_amundi_extended_code_verifies_share_class_currency():
+    code = 'IE000FSN19U2/adjusted_nav/USD'
+    def response(currency):
+        value = json.loads(amundi_response('IE000FSN19U2'))
+        value['products'][0]['currencies']['CURRENCY'] = currency
+        return json.dumps(value).encode()
+    assert len(amundi.fetch(code, None, lambda u, payload: response('USD'))['observations']) == 2
+    with pytest.raises(ValueError, match='currency changed'):
+        amundi.fetch(code, None, lambda u, payload: response('EUR'))
+    invalid = json.loads(response('USD'))
+    invalid['products'][0]['historics'][0]['historicalData'][0]['data'] = 0
+    with pytest.raises(ValueError, match='Invalid Amundi observation'):
+        amundi.fetch(code, None, lambda u, payload: json.dumps(invalid).encode())
+    with pytest.raises(ValueError, match='Unsupported'):
+        amundi.fetch('not-an-isin/adjusted_nav/USD', None, lambda u, payload: b'')
+
+
+def test_amundi_catalog_preserves_usd_and_unknown_benchmark_currency(tmp_path, monkeypatch):
+    monkeypatch.setenv('FINANCIAL_DATA_HOME', str(tmp_path))
+    fd.init()
+    nav = 'AMUNDI_IE000FSN19U2_ADJUSTED_NAV'
+    benchmark = 'AMUNDI_IE000FSN19U2_BENCHMARK'
+    fd.register_catalog(nav)
+    fd.register_catalog(benchmark)
+    assert fd.metadata(nav)['currency'] == 'USD'
+    assert fd.metadata(benchmark)['currency'] is None
+
+
 def test_eur_index_uses_local_sources_and_reports_tail_lag(monkeypatch):
     eon_dates = pd.to_datetime(['1999-01-04', '2019-09-30'])
     estr_dates = pd.to_datetime(['2019-10-01', '2019-10-02'])

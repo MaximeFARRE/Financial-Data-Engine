@@ -31,6 +31,23 @@ def test_all_catalog_entries_have_registration_and_sync_routes(monkeypatch):
         assert (records[-1]['series_id'], records[-1]['provider']) == (item.series_id, item.provider)
 
 
+def test_yahoo_catalog_identity_checks_returned_symbol(tmp_path, monkeypatch):
+    monkeypatch.setenv('FINANCIAL_DATA_HOME', str(tmp_path))
+    fd.init()
+    monkeypatch.setattr(reg.yahoo, 'fetch', lambda ticker, start, request: {
+        'prices': [], 'definition': {'name': ticker, 'symbol': ticker, 'timezone': 'UTC'},
+        'currency': 'EUR', 'instrument_type': 'ETF'})
+    row = fd.search_catalog('YAHOO_IE00B1FZS467').iloc[0]
+    reg._register_yahoo_catalog(row)
+    info = fd.metadata(row.series_id)
+    assert info['metadata']['isin'] == 'IE00B1FZS467'
+    assert info['metadata']['identifier_mapping']['yahoo_symbol'] == row.provider_code
+    row = row.copy()
+    row['provider_code'] = 'WRONG.L'
+    with pytest.raises(ValueError, match='does not match'):
+        reg._register_yahoo_catalog(row)
+
+
 def test_setup_initializes_registers_and_preserves_existing_db(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('FINANCIAL_DATA_HOME', str(tmp_path / 'personal-test'))
     calls = []

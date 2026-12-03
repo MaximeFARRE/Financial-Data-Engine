@@ -121,6 +121,9 @@ def fetch(code, start, request):
             "source": "yahoo",
         })
 
+    if not by_day and not start:
+        raise ValueError('Yahoo returned no historical prices')
+
     definition = {
         "symbol": meta.get("symbol") or code,
         "name": meta.get("longName") or meta.get("shortName") or code,

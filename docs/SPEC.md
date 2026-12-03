@@ -192,6 +192,16 @@ Ordre de priorité suggéré : **FRED** (avec vintages ALFRED lorsque l'accès l
 
 ## Données multi-actifs ajoutées
 
+Le catalogue inclut des indices MSCI quotidiens net total return par zone, secteur, capitalisation et facteur, ainsi que des indices couverts en EUR. Ils représentent des indices, non les performances de fonds, et leur éventuel historique antérieur au lancement est rétrospectif. L'inscription au catalogue ne garantit pas la disponibilité effective ; la profondeur téléchargée et les droits restent à vérifier auprès de la source.
+
+La variante MSCI `DHED` est limitée aux indices World et Japon couverts à 100 % en EUR, codes 124086 et 124066 ; les [identifiants officiels MSCI](https://app2.msci.com/eqb/custom_indexes/custom_performance.html) précisent pour ces deux codes la variante nette. L'identité de l'indice, la variante et la devise retournées sont contrôlées avant stockage.
+
+Les graphiques Amundi supplémentaires sont identifiés par ISIN, champ et devise attendue de la part ; la réponse doit confirmer le produit et cette devise. La devise de l'indice ajusté affiché n'est pas déduite de celle de la part. La méthode d'ajustement, les changements d'indice et les raccords éventuels restent à vérifier ; une valeur non positive provoque une erreur et n'est pas supprimée silencieusement.
+
+Les [mentions légales Amundi](https://www.amundietf.fr/fr/particuliers/mentions-legales) interdisent notamment l'usage excessif et ne constituent pas une licence générale de redistribution. L'accès à BlackRock doit être étudié séparément : ses [conditions](https://www.blackrock.com/corporate/compliance/terms-and-conditions) restreignent la collecte automatisée sans autorisation.
+
+Les entrées Yahoo identifiées par ISIN utilisent un rapprochement ponctuel entre une recherche Yahoo et les symboles et places fournis par OpenFIGI ; la provenance du rapprochement est enregistrée. Ce n'est pas une garantie permanente d'identité après changement ou réutilisation d'un symbole. Le cours ajusté demeure à valider indépendamment ; `get()` utilise le cours de clôture et ne doit pas être interprété comme un rendement total.
+
 Le catalogue distingue prix Yahoo et actions sur titres, indices Treasury Total Return Safe Rate, prix composite GoldPrice.com et taux ou indices monétaires. La qualité et les licences, notamment attribution Safe Rate et GoldPrice.com, sont précisées dans `docs/RECHERCHE_MULTI_ACTIFS.md`. Les anomalies de `adjusted_close` sont signalées indépendamment des splits ; elles ne sont pas corrigées. Le CSV BCE accepte le code source `UNIT` ou `UNIT_MEASURE` et conserve la fréquence et l'unité source. Aucun raccord automatique de taux, indice synthétique à levier ou garantie point-in-time n'est ajouté.
 
 `compound_overnight_index` reçoit une Series de taux annualisés en pourcentage et un calendrier explicite de bornes, incluant la date finale ; elle calcule les intérêts simples par intervalle en jours calendaires avant capitalisation. Le calendrier, la convention de source et les dates de disponibilité restent à vérifier par l'appelant. Elle ne reconstruit pas automatiquement un historique PIT ni un rendement de T-bill.

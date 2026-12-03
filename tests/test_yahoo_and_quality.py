@@ -74,6 +74,14 @@ def _yahoo_payload(
     }).encode("utf-8")
 
 
+def test_yahoo_empty_full_history_is_an_error_but_incremental_can_be_empty():
+    from financial_data.providers import yahoo
+    payload = _yahoo_payload(closes=[None, None])
+    with pytest.raises(ValueError, match='no historical prices'):
+        yahoo.fetch('AAPL', None, lambda url: payload)
+    assert yahoo.fetch('AAPL', '2024-01-01', lambda url: payload)['prices'] == []
+
+
 def test_yahoo_register_sync_corporate_actions_and_idempotence(db, monkeypatch):
     payload = _yahoo_payload(
         dividends={"1704205800": {"date": 1704205800, "amount": 0.25}},

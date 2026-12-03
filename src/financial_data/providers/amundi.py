@@ -1,6 +1,7 @@
 """Amundi product-page historical adjusted NAV and benchmark levels."""
 from datetime import datetime, timezone
 import math
+import re
 
 URL = 'https://www.amundietf.fr/mapi/ProductAPI/getProductsData'
 PRODUCTS = {'FR0010342592': 'LQQ', 'FR0010755611': 'CL2'}
@@ -10,11 +11,23 @@ CONTEXT = {'countryCode': 'FRA', 'countryName': 'France', 'googleCountryCode': '
            'languageCode': 'fr', 'userProfileName': 'INSTIT', 'userProfileSlug': 'instit'}
 
 
+def parse_code(code):
+    parts = code.split('/') if isinstance(code, str) else []
+    if len(parts) == 2 and parts[0] in PRODUCTS:
+        isin, field = parts
+        currency = 'EUR'
+    elif len(parts) == 3:
+        isin, field, currency = parts
+    else:
+        raise ValueError('Unsupported Amundi product or historical field')
+    if not re.fullmatch(r'[A-Z]{2}[A-Z0-9]{9}[0-9]', isin) or field not in FIELDS or currency not in ('EUR', 'USD', 'GBP'):
+        raise ValueError('Unsupported Amundi product, historical field or currency')
+    return isin, field, currency
+
+
 def fetch(code, start, request):
     import json
-    isin, sep, field = code.partition('/') if isinstance(code, str) else ('', '', '')
-    if not sep or isin not in PRODUCTS or field not in FIELDS:
-        raise ValueError('Unsupported Amundi product or historical field')
+    isin, field, currency = parse_code(code)
     indicator = FIELDS[field]
     payload = {'context': CONTEXT, 'productIds': [isin], 'productType': 'PRODUCT',
                'characteristics': [], 'metrics': [], 'historics': [
@@ -24,7 +37,7 @@ def fetch(code, start, request):
     products = data.get('products') or []
     if len(products) != 1 or products[0].get('productId') != isin:
         raise ValueError('Amundi returned a different or missing product')
-    if products[0].get('currencies', {}).get('CURRENCY') != 'EUR':
+    if products[0].get('currencies', {}).get('CURRENCY') != currency:
         raise ValueError('Amundi share class currency changed')
     series = [h for h in products[0].get('historics', []) if h.get('indicator') == indicator]
     if len(series) != 1 or not isinstance(series[0].get('historicalData'), list):
