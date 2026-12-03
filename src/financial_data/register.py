@@ -1,6 +1,10 @@
 """Explicit series and catalog registration, separated from sync orchestration."""
 
+import csv
+from datetime import datetime, timezone
 import json
+import math
+from pathlib import Path
 import re
 from urllib.parse import urlencode
 
@@ -111,12 +115,10 @@ def _register_goldprice(item):
 
 
 def _register_amundi(item):
-    isin, sep, field = item.provider_code.partition('/')
-    if not sep or isin not in amundi.PRODUCTS or field not in amundi.FIELDS:
-        raise ValueError("Unsupported Amundi product or field")
+    isin, field, currency = amundi.parse_code(item.provider_code)
     database.write_series(dict(
         series_id=item.series_id, name=item["name"], kind="macro", provider="amundi",
-        provider_code=item.provider_code, frequency="D", unit="index points", currency="EUR" if field == "adjusted_nav" else None,
+        provider_code=item.provider_code, frequency="D", unit="index points", currency=currency if field == "adjusted_nav" else None,
         value_kind="adjusted fund NAV level" if field == "adjusted_nav" else "adjusted benchmark level",
         adjustment="source-adjusted; methodology not fully verified",
         metadata={"isin": isin, "source_url": "https://www.amundietf.fr/",
@@ -126,13 +128,19 @@ def _register_amundi(item):
     ))
 
 
+def _register_yahoo_catalog(item):
+    details = json.loads(item.source_definition) if item.source_definition else {}
+    mapping = details if details.get('mapping_source') == 'OpenFIGI ISIN and exchange; Yahoo search' else None
+    register_yahoo_series(item.series_id, item.provider_code, _identity=mapping)
+
+
 _CATALOG_REGISTRARS = {
     "amundi": _register_amundi,
     "stockquote": lambda item: register_sp500_total_return(item.series_id),
     "msci": lambda item: register_msci_index(item.series_id, item["name"], *item.provider_code.split("/")),
     "safe_rate": _register_safe_rate,
     "goldprice": _register_goldprice,
-    "yahoo": lambda item: register_yahoo_series(item.series_id, item.provider_code),
+    "yahoo": _register_yahoo_catalog,
     "fred_public": lambda item: register_fred_public(item.series_id, item.provider_code),
     "ny_fed": lambda item: register_ny_fed_rate(item.series_id, item.provider_code),
     "betashares": lambda item: register_betashares_fund(item.series_id, item.provider_code),
@@ -212,7 +220,7 @@ def register_msci_index(series_id, name, index_code, variant="NETR", currency="U
     database.write_series(dict(
         series_id=series_id, name=name, kind="macro", provider="msci",
         provider_code=code, frequency="D", unit="index points", currency=currency,
-        value_kind="index level", adjustment={"NETR": "net total return", "GRTR": "gross total return"}[variant],
+        value_kind="index level", adjustment={"NETR": "net total return", "GRTR": "gross total return", "DHED": "net total return, 100% hedged to EUR"}[variant],
         metadata={"source_url": "https://www.msci.com/indexes", "publication_time": "unknown"},
     ))
 
@@ -402,7 +410,7 @@ def register_price_series(series_id, name, provider_code, currency, metadata=Non
     ))
 
 
-def register_yahoo_series(series_id, ticker, *, adjustment=None):
+def register_yahoo_series(series_id, ticker, *, adjustment=None, _identity=None):
     """Register a Yahoo Finance equity, ETF or index after checking its metadata."""
     _require_id(series_id)
     if not isinstance(ticker, str) or not ticker.strip():
@@ -410,6 +418,8 @@ def register_yahoo_series(series_id, ticker, *, adjustment=None):
     data = yahoo.fetch(ticker.strip(), None, _request)
     validate.prices(data["prices"], corporate_actions=data.get("corporate_actions"), strict_ohlc=False)
     definition = data["definition"]
+    if _identity and (_identity.get('yahoo_symbol') != definition['symbol'] or not _identity.get('isin') or not _identity.get('figi')):
+        raise ValueError('Yahoo ticker does not match the recorded identifier mapping')
     is_index = data["instrument_type"] == "INDEX"
     adj = adjustment or ("unknown" if is_index else "split-adjusted")
     value_kind = "index level" if is_index else "price"
@@ -424,6 +434,7 @@ def register_yahoo_series(series_id, ticker, *, adjustment=None):
             "corporate_actions": "dividends and splits stored in corporate_actions" if not is_index else "not applicable",
             "publication_time": "unknown",
             "quality": "Yahoo adjusted close requires independent financial validation; see research documentation",
+            **({'isin': _identity['isin'], 'identifier_mapping': _identity} if _identity else {}),
         },
     ))
 
@@ -633,3 +644,75 @@ def register_sec_edgar(series_id, ticker_or_cik, concept, *, taxonomy="us-gaap",
             "source_url": f"{sec_edgar.CONCEPT_BASE}CIK{cik}/{taxonomy}/{concept}.json",
         },
     ))
+
+
+def register_manual_series(
+    series_id,
+    name,
+    *,
+    frequency="D",
+    unit="index points",
+    currency=None,
+    value_kind="manual series",
+    adjustment=None,
+    provider_code=None,
+    metadata=None,
+):
+    """Register a manually maintained local series (skipped by automatic remote sync)."""
+    _require_id(series_id)
+    if not all(isinstance(x, str) and x.strip() for x in (name, frequency, unit)):
+        raise ValueError("Name, frequency and unit are required")
+    details = {"maintenance": "manual import only; excluded from automatic remote sync", "publication_time": "unknown"}
+    if metadata:
+        details.update(metadata)
+    database.write_series(dict(
+        series_id=series_id, name=name.strip(), kind="macro",
+        provider="manual", provider_code=(provider_code or series_id).strip(),
+        frequency=frequency.strip(), unit=unit.strip(), currency=currency,
+        value_kind=value_kind, adjustment=adjustment, metadata=details,
+    ))
+
+
+def import_manual_csv(series_id, csv_path, *, date_col="Date", value_col="VL"):
+    """Load or update observations for a registered manual series from a local CSV file."""
+    from .api import metadata as read_metadata
+
+    info = read_metadata(series_id)
+    if info["provider"] != "manual" or info["kind"] != "macro":
+        raise ValueError("import_manual_csv requires a registered manual macro series")
+    path = Path(csv_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"CSV file not found: {path}")
+
+    started = datetime.now(timezone.utc)
+    rows = []
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames or not {date_col, value_col}.issubset(reader.fieldnames):
+            raise ValueError(f"CSV must contain columns {date_col!r} and {value_col!r}")
+        for item in reader:
+            raw_date = (item.get(date_col) or "").strip()
+            if not raw_date:
+                continue
+            raw_val = (item.get(value_col) or "").strip()
+            if raw_val == "":
+                val = None
+            else:
+                val = float(raw_val)
+                if not math.isfinite(val):
+                    raise ValueError(f"Non-finite value on {raw_date}")
+            rows.append({"observation_date": raw_date[:10], "value": val, "status": "manual"})
+
+    if not rows:
+        raise ValueError("CSV contains no observations")
+    quality = validate.observations(rows)
+    quality["source_file"] = path.name
+    fetched = datetime.now(timezone.utc)
+    records = [{**row, "series_id": series_id, "fetched_at": fetched} for row in rows]
+    log = dict(
+        series_id=series_id, provider="manual", started_at=started, finished_at=fetched,
+        status="success", last_date=max(row["observation_date"] for row in rows), quality=quality,
+    )
+    with database.sync_lock():
+        counts = database.write_sync(records, log)
+    return {"series_id": series_id, "status": "success", **counts, "quality": quality}

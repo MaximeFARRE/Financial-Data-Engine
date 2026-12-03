@@ -388,7 +388,7 @@ def _sync(series, full, due_only):
     end = today.isoformat()
     if series is None:
         with database.connect() as con:
-            series = [row[0] for row in con.execute("SELECT series_id FROM series ORDER BY series_id").fetchall()]
+            series = [row[0] for row in con.execute("SELECT series_id FROM series WHERE provider != 'manual' ORDER BY series_id").fetchall()]
         if not series:
             return []
     if isinstance(series, str):
@@ -416,6 +416,8 @@ def _sync(series, full, due_only):
         try:
             info = metadata(series_id)
             provider = info["provider"]
+            if provider == "manual":
+                raise ValueError("Manual series must be updated via import_manual_csv(), not remote sync")
             if provider not in PROVIDERS:
                 raise ValueError("Unsupported provider")
             last = None if full else database.latest_data_date(series_id, info["kind"], today)
