@@ -1,7 +1,7 @@
 """Local financial data storage and read-only access."""
 
 from .api import eur_overnight_index, get, get_corporate_actions, get_prices, health, metadata, search, search_catalog
-from .database import init, migrate
+from .database import init, migrate, set_series_discontinued
 from .indicators import (
     beta, bollinger_bands, compound_overnight_index, correlation, cumulative_return, drawdown, ema,
     indicator_help, log_return, macd, momentum, rsi, sharpe_ratio, sma,
@@ -38,7 +38,7 @@ __all__ = [
     "register_eurostat_series", "register_frankfurter_ecb_rate",
     "register_french_series", "register_ny_fed_rate", "register_world_bank_series",
     "register_treasury_debt_series", "register_treasury_yield",
-    "register_yahoo_series", "status", "sync", "sync_vintage",
+    "register_yahoo_series", "set_series_discontinued", "status", "sync", "sync_vintage",
     "sma", "ema", "momentum", "volatility", "spread", "drawdown", "zscore",
     "indicator_help", "wma", "rsi", "macd", "bollinger_bands", "log_return",
     "cumulative_return", "compound_overnight_index", "correlation", "beta", "tracking_error",

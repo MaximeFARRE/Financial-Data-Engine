@@ -43,13 +43,22 @@ def fetch(code, start, request):
     if len(series) != 1 or not isinstance(series[0].get('historicalData'), list):
         raise ValueError('Amundi historical field missing')
     rows = []
+    excluded_zeros = 0
     for item in series[0]['historicalData']:
         ts, value = item.get('date'), item.get('data')
-        if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+        if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+            raise ValueError('Invalid Amundi observation')
+        if value == 0 and field == 'benchmark':
+            excluded_zeros += 1
+            continue
+        if value <= 0:
             raise ValueError('Invalid Amundi observation')
         day = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).date().isoformat()
         if not start or day >= start:
             rows.append({'observation_date': day, 'value': float(value), 'status': None})
     if not rows and not start:
         raise ValueError('Amundi returned no observations')
-    return {'frequency': 'D', 'unit': 'index points', 'observations': rows}
+    result = {'frequency': 'D', 'unit': 'index points', 'observations': rows}
+    if excluded_zeros:
+        result['quality'] = {'zero_benchmark_rows_excluded': excluded_zeros}
+    return result

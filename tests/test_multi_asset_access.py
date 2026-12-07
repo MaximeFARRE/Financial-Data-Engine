@@ -47,6 +47,50 @@ def test_amundi_extended_code_verifies_share_class_currency():
         amundi.fetch('not-an-isin/adjusted_nav/USD', None, lambda u, payload: b'')
 
 
+def test_amundi_benchmark_excludes_zero_placeholders_and_tracks_quality():
+    body = json.loads(amundi_response('IE0005E8B9S4', indicator='adjustedBenchPrice'))
+    body['products'][0]['currencies']['CURRENCY'] = 'USD'
+    body['products'][0]['historics'][0]['historicalData'].append({'date': 1420243200000, 'data': 0.0})
+    result = amundi.fetch('IE0005E8B9S4/benchmark/USD', None, lambda u, payload: json.dumps(body).encode())
+    assert len(result['observations']) == 2
+    assert result['quality'] == {'zero_benchmark_rows_excluded': 1}
+    body['products'][0]['historics'][0]['historicalData'][-1]['data'] = -1.0
+    with pytest.raises(ValueError, match='Invalid Amundi observation'):
+        amundi.fetch('IE0005E8B9S4/benchmark/USD', None, lambda u, payload: json.dumps(body).encode())
+
+
+def test_set_series_discontinued_excludes_from_sync_and_updates_health(tmp_path, monkeypatch):
+    monkeypatch.setenv('FINANCIAL_DATA_HOME', str(tmp_path))
+    fd.init()
+    fd.register_series('OLD_MACRO', 'Old macro series', 'ecb', 'ICP/M.U2.N.000000.4.INX', 'M', 'PURE_NUMB')
+    from datetime import datetime, timezone
+    from financial_data import database
+    database.write_observations([{
+        'series_id': 'OLD_MACRO', 'observation_date': '2025-12-01', 'value': 129.54,
+        'status': 'A', 'fetched_at': datetime(2026, 1, 5, tzinfo=timezone.utc),
+    }])
+    meta = fd.set_series_discontinued('OLD_MACRO', reason='ECB replaced ICP with HICP', replacement='NEW_HICP')
+    assert meta['discontinued'] is True
+    assert meta['replacement_series_id'] == 'NEW_HICP'
+    called = []
+    monkeypatch.setattr(sync_module, '_request', lambda *a, **k: called.append(a))
+    # Bulk sync omits discontinued series
+    assert fd.sync() == []
+    # Explicit sync skips without hitting network
+    explicit = fd.sync('OLD_MACRO')
+    assert explicit == [{'series_id': 'OLD_MACRO', 'status': 'success', 'rows_new': 0, 'rows_modified': 0, 'rows_ignored': 0, 'skipped': 'discontinued'}]
+    assert called == []
+    # Local historical read still works
+    assert fd.get('OLD_MACRO').iloc[-1] == pytest.approx(129.54)
+    # Health marks not stale and documents replacement
+    h = fd.health().set_index('series_id').loc['OLD_MACRO']
+    assert bool(h['stale']) is False
+    assert 'discontinued' in h['issues'] and 'replaced_by=NEW_HICP' in h['issues']
+    # Unmarking restores metadata cleanly
+    restored = fd.set_series_discontinued('OLD_MACRO', False)
+    assert 'discontinued' not in restored
+
+
 def test_amundi_catalog_preserves_usd_and_unknown_benchmark_currency(tmp_path, monkeypatch):
     monkeypatch.setenv('FINANCIAL_DATA_HOME', str(tmp_path))
     fd.init()

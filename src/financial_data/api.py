@@ -162,19 +162,25 @@ def health():
     for sid, provider, kind, freq, provider_code, sync_status, sync_at, data_date, first_date, count, value_kind, adjustment, currency, meta_raw, quality_raw, error in rows:
         issues = []
         stale = False
+        details = json.loads(meta_raw) if meta_raw else {}
+        discontinued = bool(details.get("discontinued"))
         if sync_status is None:
             issues.append("never_synced")
-            stale = True
+            if not discontinued:
+                stale = True
         else:
-            if sync_status != "success":
+            if sync_status != "success" and not discontinued:
                 issues.append("sync_error")
-            if sync_at is not None:
+            if sync_at is not None and not discontinued:
                 max_age = 45 if freq in ("M", "Q", "S", "SA", "A") else 7
                 if (today - sync_at.astimezone().date()).days > max_age:
                     stale = True
                     issues.append("stale")
+        if discontinued:
+            issues.append("discontinued")
+            if details.get("replacement_series_id"):
+                issues.append(f"replaced_by={details['replacement_series_id']}")
         issues.extend("historical_" + key for key in sorted(quality_history.get(sid, set())))
-        details = json.loads(meta_raw) if meta_raw else {}
         known = details.get("known_quality_issue")
         if provider == "yahoo" and provider_code in ("VBMFX", "LQQ.PA", "CL2.PA"):
             known = {"VBMFX": "2025-08 distribution missing in observed Yahoo history",
@@ -184,8 +190,9 @@ def health():
             issues.append("known_quality_issue: " + known)
         if data_date is None:
             issues.append("no_observations")
-            stale = True
-        else:
+            if not discontinued:
+                stale = True
+        elif not discontinued:
             max_data_age = 45 if freq in ("M", "Q", "S", "SA", "A") else 7
             if (today - data_date).days > max_data_age:
                 issues.append("data_stale")

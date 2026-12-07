@@ -77,6 +77,7 @@ _MACRO_RULES = {
     "cleveland_fed": {"shared_http": True},
     "sec_edgar": {"shared_http": True},
     "cnn_mirror": {"merge_quality": True},
+    "amundi": {"merge_quality": True},
     "dbnomics": {"check_definition": True, "check_unit": False, "caller_unit": True},
     "world_bank": {"check_definition": True, "check_unit": False, "caller_unit": True},
     "eurostat": {"check_definition": True, "check_unit": False},
@@ -97,7 +98,7 @@ def _request(url, *, payload=None):
         raise ValueError("FINANCIAL_DATA_REQUEST_INTERVAL must be a number of seconds") from None
     if not 0.55 <= interval <= 60:
         raise ValueError("FINANCIAL_DATA_REQUEST_INTERVAL must be between 0.55 and 60 seconds")
-    for attempt in range(3):
+    for attempt in range(4):
         if url.startswith("https://api.insee.fr/"):
             interval = max(interval, 2.1)
         time.sleep(max(0, interval - (time.monotonic() - _last_request)))
@@ -113,13 +114,13 @@ def _request(url, *, payload=None):
             response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
                         requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
         except requests.RequestException:
-            if attempt == 2:
+            if attempt == 3:
                 raise RuntimeError("Provider connection failed") from None
-            time.sleep(2 ** attempt)
+            time.sleep(2 ** (attempt + 1))
             continue
         if 200 <= response.status_code < 300:
             return response.content
-        if response.status_code not in (429, 503) or attempt == 2:
+        if response.status_code not in (429, 503) or attempt == 3:
             raise RuntimeError(f"Provider HTTP error {response.status_code}") from None
         delay = response.headers.get("Retry-After", "")
         if delay and not delay.isdigit():
@@ -131,7 +132,7 @@ def _request(url, *, payload=None):
                 raise RuntimeError("Invalid provider Retry-After") from None
         if delay.isdigit() and int(delay) > 60:
             raise RuntimeError("Provider requested a retry after more than 60 seconds")
-        time.sleep(int(delay) if delay.isdigit() else 2 ** attempt)
+        time.sleep(int(delay) if delay.isdigit() else 2 ** (attempt + 1))
 
 
 def ensure(identifier, *, provider=None, full=False):
@@ -388,7 +389,15 @@ def _sync(series, full, due_only):
     end = today.isoformat()
     if series is None:
         with database.connect() as con:
-            series = [row[0] for row in con.execute("SELECT series_id FROM series WHERE provider != 'manual' ORDER BY series_id").fetchall()]
+            series = [
+                row[0]
+                for row in con.execute("""
+                    SELECT series_id FROM series
+                    WHERE provider != 'manual'
+                      AND COALESCE(CAST(json_extract(metadata, '$.discontinued') AS BOOLEAN), FALSE) = FALSE
+                    ORDER BY series_id
+                """).fetchall()
+            ]
         if not series:
             return []
     if isinstance(series, str):
@@ -416,6 +425,9 @@ def _sync(series, full, due_only):
         try:
             info = metadata(series_id)
             provider = info["provider"]
+            if (info.get("metadata") or {}).get("discontinued"):
+                results.append({"series_id": series_id, "status": "success", "rows_new": 0, "rows_modified": 0, "rows_ignored": 0, "skipped": "discontinued"})
+                continue
             if provider == "manual":
                 raise ValueError("Manual series must be updated via import_manual_csv(), not remote sync")
             if provider not in PROVIDERS:

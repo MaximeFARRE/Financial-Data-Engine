@@ -328,3 +328,26 @@ def write_prices(records):
 
 def write_price_sync(records, log, corporate_actions=None):
     return _write_versions("prices", PRICE_FIELDS, records, "market", log, corporate_actions=corporate_actions)
+
+
+def set_series_discontinued(series_id, discontinued=True, *, reason=None, replacement=None):
+    """Mark or unmark a registered series as discontinued in its lifecycle metadata."""
+    if not isinstance(discontinued, bool):
+        raise ValueError("discontinued must be a boolean")
+    with _write_connection() as con:
+        row = con.execute("SELECT metadata FROM series WHERE series_id = ?", [series_id]).fetchone()
+        if row is None:
+            raise KeyError(f"Unknown series: {series_id}")
+        meta = json.loads(row[0]) if row[0] else {}
+        if discontinued:
+            meta["discontinued"] = True
+            if reason is not None:
+                meta["discontinued_reason"] = str(reason)
+            if replacement is not None:
+                meta["replacement_series_id"] = str(replacement)
+        else:
+            meta.pop("discontinued", None)
+            meta.pop("discontinued_reason", None)
+            meta.pop("replacement_series_id", None)
+        con.execute("UPDATE series SET metadata = ? WHERE series_id = ?", [json.dumps(meta), series_id])
+        return meta
