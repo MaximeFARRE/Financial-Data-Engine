@@ -9,7 +9,7 @@ _FREQUENCIES = {"daily": "D", "monthly": "M", "quarterly": "Q", "annual": "A"}
 
 
 def discover(provider, dataset, query, limit, offset, request):
-    if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", value) for value in (provider, dataset)):
+    if any(not re.fullmatch(r"[A-Za-z0-9_.@-]+", value) for value in (provider, dataset)):
         raise ValueError("Invalid DBnomics provider or dataset")
     params = {"limit": limit, "offset": offset, "observations": 0}
     if query:
@@ -27,7 +27,7 @@ def discover(provider, dataset, query, limit, offset, request):
 
 def fetch(code, start, request):
     parts = code.split("/")
-    if len(parts) != 3 or any(not re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in parts):
+    if len(parts) != 3 or any(not re.fullmatch(r"[A-Za-z0-9_.@-]+", part) for part in parts):
         raise ValueError("DBnomics code must be PROVIDER/DATASET/SERIES")
     url = "https://api.db.nomics.world/v22/series/" + "/".join(quote(part, safe="") for part in parts) + "?observations=1"
     payload = json.loads(request(url))
