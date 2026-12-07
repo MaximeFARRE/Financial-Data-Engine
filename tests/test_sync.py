@@ -243,3 +243,51 @@ def test_cli_init_status_and_failed_sync(tmp_path):
     failed = subprocess.run(command + ["sync", "UNKNOWN"], env=env, text=True, capture_output=True)
     assert failed.returncode == 1
     assert '"status": "error"' in failed.stdout
+
+
+def test_parallel_sync_runs_distinct_providers_concurrently_and_preserves_order(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("FRED_API_KEY", "test-key")
+    monkeypatch.setenv("FINANCIAL_DATA_SYNC_WORKERS", "4")
+    fd.init()
+    fd.register_series("EURUSD", "EUR/USD", "ecb", "EXR/M.USD.EUR.SP00.A", "M", "USD")
+    fd.register_series("CPI", "US CPI", "fred", "CPIAUCSL", "M", "Index 1982-1984=100")
+
+    barrier = threading.Barrier(2, timeout=2.0)
+
+    def fake_request(url, *, payload=None):
+        if "ecb.europa.eu" in url:
+            barrier.wait()
+            return ECB_CSV
+        if "series/observations" in url:
+            barrier.wait()
+            return json.dumps({"count": 1, "observations": [{"date": "2024-01-01", "value": "310.0"}]}).encode()
+        if "fred/series?" in url:
+            return json.dumps({"seriess": [{"id": "CPIAUCSL", "frequency_short": "M", "units": "Index 1982-1984=100"}]}).encode()
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(sync_module, "_request", fake_request)
+    results = fd.sync(["EURUSD", "CPI"], full=True)
+    assert [r["series_id"] for r in results] == ["EURUSD", "CPI"]
+    assert all(r["status"] == "success" for r in results)
+    assert fd.get("EURUSD").iloc[-1] == pytest.approx(1.20)
+    assert fd.get("CPI").iloc[-1] == pytest.approx(310.0)
+
+
+def test_per_host_throttle_does_not_block_distinct_hosts(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(sync_module, "_last_request_by_host", {"host-a.test": 10.0})
+    monkeypatch.setattr(sync_module, "_last_request", 0.0)
+    monkeypatch.setattr(sync_module.time, "monotonic", lambda: 10.2)
+    monkeypatch.setattr(sync_module.time, "sleep", sleeps.append)
+    sync_module._throttle("https://host-b.test/data", 2.0)
+    sync_module._throttle("https://host-a.test/data", 2.0)
+    assert sleeps[0] == 0
+    assert sleeps[1] == pytest.approx(1.8)
+
+
+def test_invalid_sync_workers_raises(monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_SYNC_WORKERS", "99")
+    with pytest.raises(ValueError, match="FINANCIAL_DATA_SYNC_WORKERS"):
+        sync_module._sync_workers()

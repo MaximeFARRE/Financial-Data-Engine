@@ -1,9 +1,12 @@
 """Explicit per-series synchronization with bounded retries and transactional writes."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 import os
 import re
+import threading
 import time
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -87,10 +90,33 @@ _MACRO_RULES = {
 }
 
 _last_request = 0.0
+_throttle_guard = threading.Lock()
+_host_locks = {}
+_last_request_by_host = {}
+
+
+def _throttle(url, interval):
+    host = urlparse(url).netloc
+    with _throttle_guard:
+        lock = _host_locks.setdefault(host, threading.Lock())
+    with lock:
+        last = _last_request_by_host.get(host, _last_request)
+        time.sleep(max(0, interval - (time.monotonic() - last)))
+        _last_request_by_host[host] = time.monotonic()
+
+
+def _sync_workers():
+    configured = os.environ.get("FINANCIAL_DATA_SYNC_WORKERS", "6")
+    try:
+        workers = int(configured)
+    except ValueError:
+        raise ValueError("FINANCIAL_DATA_SYNC_WORKERS must be an integer between 1 and 12") from None
+    if not 1 <= workers <= 12:
+        raise ValueError("FINANCIAL_DATA_SYNC_WORKERS must be an integer between 1 and 12")
+    return workers
 
 
 def _request(url, *, payload=None):
-    global _last_request
     configured = os.environ.get("FINANCIAL_DATA_REQUEST_INTERVAL", "0.55")
     try:
         interval = float(configured)
@@ -99,10 +125,8 @@ def _request(url, *, payload=None):
     if not 0.55 <= interval <= 60:
         raise ValueError("FINANCIAL_DATA_REQUEST_INTERVAL must be between 0.55 and 60 seconds")
     for attempt in range(4):
-        if url.startswith("https://api.insee.fr/"):
-            interval = max(interval, 2.1)
-        time.sleep(max(0, interval - (time.monotonic() - _last_request)))
-        _last_request = time.monotonic()
+        effective_interval = max(interval, 2.1) if url.startswith("https://api.insee.fr/") else interval
+        _throttle(url, effective_interval)
         try:
             agent = (
                 os.environ.get("SEC_EDGAR_USER_AGENT", "FinancialDataEngine/0.1.0 (contact@financial-data-engine.local)")
@@ -321,7 +345,7 @@ def _window(rows, field, start, end):
     return [row for row in rows if (not start or start <= row[field]) and row[field] <= end]
 
 
-def _sync_market(series_id, info, provider, start, end, full, started):
+def _sync_market(series_id, info, provider, start, end, full, started, db_lock):
     rule = _MARKET_RULES[provider]
     expected_adj = rule.get("adjustment")
     if provider == "cboe" and info["provider_code"] in cboe.STRATEGY_INDICES:
@@ -352,11 +376,12 @@ def _sync_market(series_id, info, provider, start, end, full, started):
                    for item in _window(data["corporate_actions"], "effective_date", start, end)]
     log = dict(series_id=series_id, provider=provider, started_at=started, finished_at=fetched,
                status="success", last_date=max((row["session_date"] for row in records), default=None), quality=quality)
-    counts = database.write_price_sync(records, log, corporate_actions=actions)
+    with db_lock:
+        counts = database.write_price_sync(records, log, corporate_actions=actions)
     return {"series_id": series_id, "status": "success", **counts, "quality": quality}
 
 
-def _sync_macro(series_id, info, provider, start, end, started, request_shared):
+def _sync_macro(series_id, info, provider, start, end, started, request_shared, db_lock):
     if info["kind"] != "macro":
         raise ValueError("Series is not supported by these macro providers")
     rule = _MACRO_RULES.get(provider, {})
@@ -380,13 +405,15 @@ def _sync_macro(series_id, info, provider, start, end, started, request_shared):
     last_date = max((row["observation_date"] for row in records), default=None)
     log = dict(series_id=series_id, provider=provider, started_at=started, finished_at=fetched,
                status="success", last_date=last_date, quality=quality)
-    counts = database.write_sync(records, log)
+    with db_lock:
+        counts = database.write_sync(records, log)
     return {"series_id": series_id, "status": "success", **counts, "quality": quality}
 
 
 def _sync(series, full, due_only):
     today = date.today()
     end = today.isoformat()
+    workers = _sync_workers()
     if series is None:
         with database.connect() as con:
             series = [
@@ -411,44 +438,82 @@ def _sync(series, full, due_only):
             if not _series_due(freq, st, fin, today)
         }
         series = [sid for sid in series if sid not in recent]
-    results = []
-    shared_responses = {}
+    if not series:
+        return []
 
-    def request_shared(url):
-        if url not in shared_responses:
-            shared_responses[url] = _request(url)
-        return shared_responses[url]
-
-    for series_id in series:
-        started = datetime.now(timezone.utc)
-        provider = None
+    # Group by provider so distinct providers fetch in parallel while each provider stays sequential.
+    groups = {}
+    infos = {}
+    for sid in series:
         try:
-            info = metadata(series_id)
-            provider = info["provider"]
-            if (info.get("metadata") or {}).get("discontinued"):
-                results.append({"series_id": series_id, "status": "success", "rows_new": 0, "rows_modified": 0, "rows_ignored": 0, "skipped": "discontinued"})
-                continue
-            if provider == "manual":
-                raise ValueError("Manual series must be updated via import_manual_csv(), not remote sync")
-            if provider not in PROVIDERS:
-                raise ValueError("Unsupported provider")
-            last = None if full else database.latest_data_date(series_id, info["kind"], today)
-            start = last.isoformat() if last else None
-            if provider in _MARKET_RULES:
-                results.append(_sync_market(series_id, info, provider, start, end, full, started))
-            else:
-                results.append(_sync_macro(series_id, info, provider, start, end, started, request_shared))
-        except Exception as exc:
-            error = str(exc) if isinstance(exc, (ValueError, KeyError, RuntimeError)) else f"{type(exc).__name__} during sync"
-            for variable in ("FRED_API_KEY", "ALPHA_VANTAGE_API_KEY", "EIA_API_KEY"):
-                key = os.environ.get(variable)
-                if key:
-                    error = error.replace(key, "[redacted]")
-            log = dict(series_id=series_id, provider=provider, started_at=started,
-                       finished_at=datetime.now(timezone.utc), status="error", error=error[:500])
-            database.write_log(log)
-            results.append({"series_id": series_id, "status": "error", "error": log["error"]})
-    return results
+            info = metadata(sid)
+            infos[sid] = info
+            key = info["provider"]
+        except KeyError:
+            key = "__unknown__"
+        groups.setdefault(key, []).append(sid)
+
+    db_lock = threading.Lock()
+    results_by_id = {}
+
+    def _sync_group(group_ids):
+        shared_responses = {}
+
+        def request_shared(url):
+            if url not in shared_responses:
+                shared_responses[url] = _request(url)
+            return shared_responses[url]
+
+        local_results = {}
+        for series_id in group_ids:
+            started = datetime.now(timezone.utc)
+            provider = None
+            try:
+                info = infos.get(series_id)
+                if info is None:
+                    with db_lock:
+                        info = metadata(series_id)
+                provider = info["provider"]
+                if (info.get("metadata") or {}).get("discontinued"):
+                    local_results[series_id] = {"series_id": series_id, "status": "success", "rows_new": 0, "rows_modified": 0, "rows_ignored": 0, "skipped": "discontinued"}
+                    continue
+                if provider == "manual":
+                    raise ValueError("Manual series must be updated via import_manual_csv(), not remote sync")
+                if provider not in PROVIDERS:
+                    raise ValueError("Unsupported provider")
+                if full:
+                    last = None
+                else:
+                    with db_lock:
+                        last = database.latest_data_date(series_id, info["kind"], today)
+                start = last.isoformat() if last else None
+                if provider in _MARKET_RULES:
+                    local_results[series_id] = _sync_market(series_id, info, provider, start, end, full, started, db_lock)
+                else:
+                    local_results[series_id] = _sync_macro(series_id, info, provider, start, end, started, request_shared, db_lock)
+            except Exception as exc:
+                error = str(exc) if isinstance(exc, (ValueError, KeyError, RuntimeError)) else f"{type(exc).__name__} during sync"
+                for variable in ("FRED_API_KEY", "ALPHA_VANTAGE_API_KEY", "EIA_API_KEY"):
+                    key = os.environ.get(variable)
+                    if key:
+                        error = error.replace(key, "[redacted]")
+                log = dict(series_id=series_id, provider=provider, started_at=started,
+                           finished_at=datetime.now(timezone.utc), status="error", error=error[:500])
+                with db_lock:
+                    database.write_log(log)
+                local_results[series_id] = {"series_id": series_id, "status": "error", "error": log["error"]}
+        return local_results
+
+    ordered_groups = sorted(groups.values(), key=len, reverse=True)
+    if len(ordered_groups) <= 1 or workers == 1:
+        for group_ids in ordered_groups:
+            results_by_id.update(_sync_group(group_ids))
+    else:
+        with ThreadPoolExecutor(max_workers=min(workers, len(ordered_groups))) as pool:
+            for group_result in pool.map(_sync_group, ordered_groups):
+                results_by_id.update(group_result)
+
+    return [results_by_id[sid] for sid in series]
 
 
 def status():
