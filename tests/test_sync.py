@@ -291,3 +291,80 @@ def test_invalid_sync_workers_raises(monkeypatch):
     monkeypatch.setenv("FINANCIAL_DATA_SYNC_WORKERS", "99")
     with pytest.raises(ValueError, match="FINANCIAL_DATA_SYNC_WORKERS"):
         sync_module._sync_workers()
+
+
+def test_request_retries_transient_5xx_and_fails_fast_on_404(monkeypatch):
+    sleeps = []
+    codes = iter([500, 502, 504, 200])
+
+    def fake_get(url, **kwargs):
+        status = next(codes)
+        class Response:
+            status_code = status
+            headers = {}
+            content = b"ok"
+        return Response()
+
+    monkeypatch.setattr(sync_module.requests, "get", fake_get)
+    monkeypatch.setattr(sync_module.time, "sleep", sleeps.append)
+    monkeypatch.setattr(sync_module, "_throttle", lambda url, interval: None)
+    assert sync_module._request("https://example.com/transient") == b"ok"
+    assert sleeps == [2, 4, 8]
+
+    calls_404 = []
+    def fake_404(url, **kwargs):
+        calls_404.append(url)
+        class Response:
+            status_code = 404
+            headers = {}
+            content = b"missing"
+        return Response()
+
+    monkeypatch.setattr(sync_module.requests, "get", fake_404)
+    with pytest.raises(RuntimeError, match="Provider HTTP error 404"):
+        sync_module._request("https://example.com/missing")
+    assert len(calls_404) == 1
+
+
+def test_sync_raises_clean_runtime_error_on_duckdb_lock_conflict(setup, monkeypatch):
+    monkeypatch.setattr(
+        sync_module,
+        "_request",
+        lambda url: ECB_CSV,
+    )
+    def raise_lock(*args, **kwargs):
+        raise duckdb.IOException('IO Error: Could not set lock on file "x.duckdb": Conflicting lock is held')
+    monkeypatch.setattr(database, "write_sync", raise_lock)
+    monkeypatch.setattr(database, "write_log", raise_lock)
+    with pytest.raises(RuntimeError, match="Conflicting lock"):
+        fd.sync("EURUSD")
+
+
+def test_world_bank_shares_indicator_metadata_requests_within_sync(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    fd.init()
+    calls = []
+
+    def fake_request(url):
+        calls.append(url)
+        if "/country/" not in url:
+            return json.dumps([
+                {"page": 1, "pages": 1, "total": 1},
+                [{"id": "NY.GDP.MKTP.CD", "name": "GDP", "unit": "", "source": {"id": "2", "value": "WDI"}}],
+            ]).encode()
+        iso = url.split("/country/")[1].split("/")[0]
+        return json.dumps([
+            {"page": 1, "pages": 1, "total": 1, "sourceid": "2"},
+            [{"countryiso3code": iso, "indicator": {"id": "NY.GDP.MKTP.CD"}, "date": "2024", "value": 100.0}],
+        ]).encode()
+
+    monkeypatch.setattr(sync_module, "_request", fake_request)
+    fd.register_world_bank_series("WB_FRA_GDP", "France GDP", "FRA/NY.GDP.MKTP.CD", "USD")
+    fd.register_world_bank_series("WB_USA_GDP", "USA GDP", "USA/NY.GDP.MKTP.CD", "USD")
+    calls.clear()
+
+    results = fd.sync(["WB_FRA_GDP", "WB_USA_GDP"], full=True)
+    assert all(r["status"] == "success" for r in results)
+    meta_calls = [u for u in calls if "/country/" not in u]
+    assert len(meta_calls) == 1
+

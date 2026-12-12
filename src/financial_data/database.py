@@ -74,6 +74,40 @@ def latest_data_date(series_id, kind, through):
             WHERE series_id = ? AND value IS NOT NULL AND observation_date <= ?""", [series_id, through]).fetchone()[0]
 
 
+def load_sync_state(series_ids, through):
+    """Fetch series metadata and latest stored dates in a single read-only connection."""
+    if not series_ids:
+        return {}, {}
+    placeholders = ", ".join("?" for _ in series_ids)
+    with connect() as con:
+        cursor = con.execute(f"SELECT * FROM series WHERE series_id IN ({placeholders})", list(series_ids))
+        columns = [column[0] for column in cursor.description]
+        infos = {}
+        for row in cursor.fetchall():
+            item = dict(zip(columns, row))
+            if item["metadata"] is not None:
+                item["metadata"] = json.loads(item["metadata"])
+            infos[item["series_id"]] = item
+        latest = {}
+        market_ids = [sid for sid, info in infos.items() if info["kind"] == "market"]
+        macro_ids = [sid for sid, info in infos.items() if info["kind"] == "macro"]
+        if market_ids:
+            m_ph = ", ".join("?" for _ in market_ids)
+            for sid, day in con.execute(
+                f"SELECT series_id, max(session_date) FROM prices WHERE series_id IN ({m_ph}) AND session_date <= ? GROUP BY series_id",
+                [*market_ids, through],
+            ).fetchall():
+                latest[sid] = day
+        if macro_ids:
+            o_ph = ", ".join("?" for _ in macro_ids)
+            for sid, day in con.execute(
+                f"SELECT series_id, max(observation_date) FROM observations WHERE series_id IN ({o_ph}) AND value IS NOT NULL AND observation_date <= ? GROUP BY series_id",
+                [*macro_ids, through],
+            ).fetchall():
+                latest[sid] = day
+    return infos, latest
+
+
 def init():
     """Create the initial schema explicitly; never modify an existing database."""
     path = database_path()
@@ -168,10 +202,19 @@ def write_vintage(series_id, as_of, fetched_at, records):
 
 
 def _write_connection():
-    # Check existence and version without a writable open that could create a database.
-    with connect() as con:
-        pass
-    return duckdb.connect(str(database_path()))
+    # Check existence before opening writable so a missing path is never created implicitly.
+    path = database_path()
+    if not path.is_file():
+        raise FileNotFoundError(f"Database not initialized: {path}. Call financial_data.init() first.")
+    con = duckdb.connect(str(path))
+    try:
+        version = con.execute("SELECT version FROM schema_version").fetchall()
+        if version not in ([(1,)], [(2,)]):
+            raise RuntimeError("Unsupported database schema version")
+    except Exception:
+        con.close()
+        raise
+    return con
 
 
 def write_series(record):
@@ -289,7 +332,10 @@ def _write_unique_batch(con, table, fields, records, kind, counts):
                old.id IS NOT NULL AND ({equality}) AS unchanged,
                old.fetched_at AS previous_fetch
         FROM batch_rows b LEFT JOIN (
-            SELECT * FROM {table} WHERE series_id IN (SELECT DISTINCT series_id FROM batch_rows)
+            SELECT * FROM {table}
+            WHERE series_id IN (SELECT DISTINCT series_id FROM batch_rows)
+              AND {date_field} >= (SELECT min({date_field}) FROM batch_rows)
+              AND {date_field} <= (SELECT max({date_field}) FROM batch_rows)
             QUALIFY row_number() OVER (PARTITION BY series_id, {date_field} ORDER BY fetched_at DESC, id DESC) = 1
         ) old ON b.series_id = old.series_id AND b.{date_field} = old.{date_field}""")
     if con.execute("SELECT 1 FROM batch_classified WHERE existed AND NOT unchanged AND fetched_at <= previous_fetch LIMIT 1").fetchone():

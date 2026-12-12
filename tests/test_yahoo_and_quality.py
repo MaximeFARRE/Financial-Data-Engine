@@ -202,3 +202,53 @@ def test_health_reports_un_synced_errors_stale_and_cli(db, tmp_path, monkeypatch
     assert cli.returncode == 0
     assert "NEVER" in cli.stdout
     assert "ERR" in cli.stdout
+
+
+def test_validate_rejects_booleans_in_observations_and_prices():
+    with pytest.raises(ValueError, match="Invalid observation value"):
+        validate.observations([{"observation_date": "2024-01-02", "value": True}])
+    with pytest.raises(ValueError, match="Invalid close"):
+        validate.prices([{
+            "session_date": "2024-01-02", "open": 10.0, "high": 12.0, "low": 9.0,
+            "close": True, "volume": 100.0, "adjusted_close": None, "quality": None,
+        }])
+
+
+def test_health_uses_frequency_aware_staleness_and_handles_manual_series(db):
+    from datetime import date
+    today = date.today()
+    now = datetime.now(timezone.utc)
+
+    # Monthly (70d old), Quarterly (160d old), Annual (700d old) should NOT be falsely stale;
+    # Annual (800d old) SHOULD be stale.
+    fd.register_series("M_FRESH", "Monthly fresh", "ecb", "M/1", "M", "Index")
+    fd.register_series("Q_FRESH", "Quarterly fresh", "ecb", "Q/1", "Q", "Index")
+    fd.register_series("A_FRESH", "Annual fresh", "ecb", "A/1", "A", "Index")
+    fd.register_series("A_STALE", "Annual stale", "ecb", "A/2", "A", "Index")
+    fd.register_manual_series("MAN_SERIES", "Manual fund", frequency="D", unit="index points")
+
+    database.write_observations([
+        dict(series_id="M_FRESH", observation_date=(today - timedelta(days=70)).isoformat(), value=1.0, fetched_at=now),
+        dict(series_id="Q_FRESH", observation_date=(today - timedelta(days=160)).isoformat(), value=1.0, fetched_at=now),
+        dict(series_id="A_FRESH", observation_date=(today - timedelta(days=700)).isoformat(), value=1.0, fetched_at=now),
+        dict(series_id="A_STALE", observation_date=(today - timedelta(days=800)).isoformat(), value=1.0, fetched_at=now),
+        dict(series_id="MAN_SERIES", observation_date=(today - timedelta(days=20)).isoformat(), value=100.0, fetched_at=now),
+    ])
+    for sid in ("M_FRESH", "Q_FRESH", "A_FRESH", "A_STALE"):
+        database.write_log(dict(series_id=sid, provider="ecb", started_at=now, finished_at=now, status="success"))
+    # Legacy remote-sync error log on a manual series should not flag sync_error or stale in health()
+    database.write_log(dict(
+        series_id="MAN_SERIES", provider="manual", started_at=now, finished_at=now,
+        status="error", error="Unsupported provider",
+    ))
+
+    report = fd.health().set_index("series_id")
+    assert bool(report.loc["M_FRESH", "stale"]) is False
+    assert bool(report.loc["Q_FRESH", "stale"]) is False
+    assert bool(report.loc["A_FRESH", "stale"]) is False
+    assert bool(report.loc["A_STALE", "stale"]) is True
+    assert "data_stale" in report.loc["A_STALE", "issues"]
+    assert bool(report.loc["MAN_SERIES", "stale"]) is False
+    assert "sync_error" not in report.loc["MAN_SERIES", "issues"]
+    assert "manual" in report.loc["MAN_SERIES", "issues"]
+

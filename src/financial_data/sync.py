@@ -9,6 +9,7 @@ import time
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+import duckdb
 import pandas as pd
 import requests
 
@@ -82,7 +83,7 @@ _MACRO_RULES = {
     "cnn_mirror": {"merge_quality": True},
     "amundi": {"merge_quality": True},
     "dbnomics": {"check_definition": True, "check_unit": False, "caller_unit": True},
-    "world_bank": {"check_definition": True, "check_unit": False, "caller_unit": True},
+    "world_bank": {"shared_http": True, "check_definition": True, "check_unit": False, "caller_unit": True},
     "eurostat": {"check_definition": True, "check_unit": False},
     "fred_public": {"check_definition": True, "check_unit": True},
     "eia": {"check_definition": True, "check_unit": True},
@@ -93,6 +94,18 @@ _last_request = 0.0
 _throttle_guard = threading.Lock()
 _host_locks = {}
 _last_request_by_host = {}
+_thread_local = threading.local()
+_ORIG_REQUESTS_GET = requests.get
+_ORIG_REQUESTS_POST = requests.post
+_RETRY_STATUS_CODES = (429, 500, 502, 503, 504)
+
+
+def _http_session():
+    session = getattr(_thread_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        _thread_local.session = session
+    return session
 
 
 def _throttle(url, interval):
@@ -135,8 +148,12 @@ def _request(url, *, payload=None):
                 else requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/")
                 else "financial-data-engine/0.1.0"
             )
-            response = (requests.get(url, headers={"User-Agent": agent}, timeout=30) if payload is None else
-                        requests.post(url, json=payload, headers={"User-Agent": agent}, timeout=30))
+            if payload is None:
+                getter = _http_session().get if requests.get is _ORIG_REQUESTS_GET else requests.get
+                response = getter(url, headers={"User-Agent": agent}, timeout=30)
+            else:
+                poster = _http_session().post if requests.post is _ORIG_REQUESTS_POST else requests.post
+                response = poster(url, json=payload, headers={"User-Agent": agent}, timeout=30)
         except requests.RequestException:
             if attempt == 3:
                 raise RuntimeError("Provider connection failed") from None
@@ -144,7 +161,7 @@ def _request(url, *, payload=None):
             continue
         if 200 <= response.status_code < 300:
             return response.content
-        if response.status_code not in (429, 503) or attempt == 3:
+        if response.status_code not in _RETRY_STATUS_CODES or attempt == 3:
             raise RuntimeError(f"Provider HTTP error {response.status_code}") from None
         delay = response.headers.get("Retry-After", "")
         if delay and not delay.isdigit():
@@ -441,16 +458,13 @@ def _sync(series, full, due_only):
     if not series:
         return []
 
-    # Group by provider so distinct providers fetch in parallel while each provider stays sequential.
+    # Prefetch metadata and latest stored dates in one read connection to avoid
+    # thousands of redundant open/close cycles across parallel worker threads.
+    infos, latest_dates = database.load_sync_state(series, today)
     groups = {}
-    infos = {}
     for sid in series:
-        try:
-            info = metadata(sid)
-            infos[sid] = info
-            key = info["provider"]
-        except KeyError:
-            key = "__unknown__"
+        info = infos.get(sid)
+        key = info["provider"] if info is not None else "__unknown__"
         groups.setdefault(key, []).append(sid)
 
     db_lock = threading.Lock()
@@ -471,8 +485,7 @@ def _sync(series, full, due_only):
             try:
                 info = infos.get(series_id)
                 if info is None:
-                    with db_lock:
-                        info = metadata(series_id)
+                    raise KeyError(f"Unknown series: {series_id}")
                 provider = info["provider"]
                 if (info.get("metadata") or {}).get("discontinued"):
                     local_results[series_id] = {"series_id": series_id, "status": "success", "rows_new": 0, "rows_modified": 0, "rows_ignored": 0, "skipped": "discontinued"}
@@ -481,16 +494,14 @@ def _sync(series, full, due_only):
                     raise ValueError("Manual series must be updated via import_manual_csv(), not remote sync")
                 if provider not in PROVIDERS:
                     raise ValueError("Unsupported provider")
-                if full:
-                    last = None
-                else:
-                    with db_lock:
-                        last = database.latest_data_date(series_id, info["kind"], today)
+                last = None if full else latest_dates.get(series_id)
                 start = last.isoformat() if last else None
                 if provider in _MARKET_RULES:
                     local_results[series_id] = _sync_market(series_id, info, provider, start, end, full, started, db_lock)
                 else:
                     local_results[series_id] = _sync_macro(series_id, info, provider, start, end, started, request_shared, db_lock)
+            except duckdb.IOException as exc:
+                raise RuntimeError(str(exc)) from None
             except Exception as exc:
                 error = str(exc) if isinstance(exc, (ValueError, KeyError, RuntimeError)) else f"{type(exc).__name__} during sync"
                 for variable in ("FRED_API_KEY", "ALPHA_VANTAGE_API_KEY", "EIA_API_KEY"):
@@ -499,8 +510,11 @@ def _sync(series, full, due_only):
                         error = error.replace(key, "[redacted]")
                 log = dict(series_id=series_id, provider=provider, started_at=started,
                            finished_at=datetime.now(timezone.utc), status="error", error=error[:500])
-                with db_lock:
-                    database.write_log(log)
+                try:
+                    with db_lock:
+                        database.write_log(log)
+                except duckdb.IOException as lock_exc:
+                    raise RuntimeError(str(lock_exc)) from None
                 local_results[series_id] = {"series_id": series_id, "status": "error", "error": log["error"]}
         return local_results
 

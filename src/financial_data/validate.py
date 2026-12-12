@@ -16,7 +16,7 @@ def observations(rows, *, relative_moves=True):
         value = row["value"]
         if value is None:
             missing += 1
-        elif not isinstance(value, (int, float)) or not math.isfinite(value):
+        elif isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ValueError(f"Invalid observation value on {day}")
         else:
             ordered.append((day, float(value)))
@@ -52,7 +52,7 @@ def prices(rows, corporate_actions=None, *, strict_ohlc=True):
         seen.add(day)
         for field in ("open", "high", "low", "close", "volume"):
             value = row[field]
-            if value is not None and (not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
                 raise ValueError(f"Invalid {field} on {day}")
             if value is None and field != "close":
                 missing_fields += 1
