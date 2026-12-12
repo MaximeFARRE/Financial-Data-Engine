@@ -2,30 +2,30 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/Bundesbank/Bank of England/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York (taux + GSCPI)/Frankfurter/BIS/INSEE/EIA/CFTC COT/Damodaran/Shiller/Cleveland Fed/GPR/SEC EDGAR/AQR, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
+> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/Bundesbank/Bank of England/Japan MoF/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York (taux + GSCPI + ACM Term Premia)/Frankfurter/BIS/INSEE/EIA/CFTC COT/Damodaran/Shiller/Cleveland Fed/GPR/SEC EDGAR/AQR, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe et STOXX (y compris VSTOXX), diagnostic `health()` et indicateurs simples.
 
 ## Providers connectés et séries récupérées
 
-État de la base locale au 12 décembre 2026 : **1 433 séries actives** (dont 1 431 synchronisées à distance, 1 manuelle et 1 calculée à la lecture) + 236 séries archivées (`discontinued`), réparties sur **42 connecteurs / sources** (39 avec séries actives + 3 connecteurs prêts) :
+État de la base locale au 12 décembre 2026 : **1 464 séries actives** (dont 1 462 synchronisées à distance, 1 manuelle et 1 calculée à la lecture) + 236 séries archivées (`discontinued`), réparties sur **44 connecteurs / sources** (41 avec séries actives + 3 connecteurs prêts) :
 
 | Provider | Type | Séries actives | Archivées (`discontinued`) | Données principales |
 |---|---|---:|---:|---|
 | `ecb` | macro | 283 | 231 | HICP, taux de change EUR, courbe des taux BCE, agrégats monétaires, crédit, €STR |
 | `amundi` | macro | 158 | 0 | NAV ajustées et benchmarks d'ETF UCITS Amundi |
 | `world_bank` | macro | 144 | 0 | Indicateurs macro annuels WDI (12 économies majeures) |
+| `fred_public` | macro | 130 | 0 | Macro US, liquidité Fed, spreads crédit (US HY/IG/CCC + EUR HY), fiscal/PIB/CBO, CPI Shelter/Services/Median/Trimmed, récession, volatilité |
 | `yahoo` | market | 125 | 0 | ETF US/UCITS, futures, `^MOVE`, `DX-Y.NYB`, crypto (OHLCV + `adjusted_close` + corporate actions) |
-| `fred_public` | macro | 119 | 0 | Macro US, liquidité Fed, spreads/rendements crédit, récession, GDPNow, volatilité (`VXN`/`RVX`) |
 | `msci` | macro | 96 | 0 | Indices actions Net Total Return quotidiens (zones, pays, secteurs, facteurs, EUR hedged) |
 | `ken_french` | macro | 67 | 0 | Facteurs Fama-French et portefeuilles de recherche quotidiens |
 | `sec_edgar` | macro | 60 | 0 | Fondamentaux XBRL US (revenus, résultat opérationnel/net, OCF, bilan, dette, actions) |
-| `eurostat` | macro | 55 | 0 | HICP, PIB, chômage, production industrielle, enquêtes ESI, immobilier (HPI), ventes détail, dette |
+| `eurostat` | macro | 56 | 0 | HICP, PIB, chômage, production industrielle, enquêtes ESI, immobilier (HPI), ventes détail, dette publique (`EA21`/`FR`/`DE`/`IT`/`ES`) |
 | `cftc_cot` | macro | 49 | 0 | Positionnement futures hebdomadaire TFF & Disaggregated (indices, taux, FX, matières premières, VIX, BTC) |
-| `bis` | macro | 38 | 0 | Taux directeurs, crédit privé/PIB, Debt Service Ratios (`WS_DSR`), immobilier réel (`WS_SPP`), REER (`WS_EER`) |
+| `bis` | macro | 40 | 0 | Taux directeurs, crédit privé/PIB, Debt Service Ratios (`WS_DSR`), immobilier réel (`WS_SPP`), REER (`WS_EER`) |
 | `ny_fed` | macro | 36 | 3 | Taux de référence USD (SOFR, EFFR, OBFR, TGCR, BGCR, percentiles, volumes, moyennes/indice SOFR) |
 | `ssga` | market | 31 | 0 | Valeurs liquidatives quotidiennes non ajustées d'ETF US State Street |
 | `pink_sheet` | macro | 28 | 0 | Prix mensuels de matières premières Banque mondiale (énergie, métaux, agriculture) |
+| `cboe` | market | 20 | 0 | Volatilité (`VIX`, `VIX1D`, `VIX9D`, `VIX3M`, `VIX6M`, `VVIX`, `SKEW`) et 13 indices de stratégies options (`BXM`, `PUTR`, etc.) |
 | `treasury_yields` | macro | 18 | 0 | Courbe nominale (1M–30Y) et réelle (5Y–30Y) quotidienne du Trésor américain |
-| `cboe` | market | 17 | 0 | Volatilité (`VIX`, `VIX9D`, `VIX3M`, `VVIX`) et 13 indices de stratégies options (`BXM`, `PUTR`, etc.) |
 | `safe_rate` | macro | 11 | 0 | Indices Total Return quotidiens Treasuries US par maturité |
 | `gpr` | macro | 10 | 0 | Geopolitical Risk Index Caldara & Iacoviello (mensuel depuis 1900 + quotidien depuis 1985) |
 | `betashares` | macro | 9 | 0 | Indices de performance totale NAV (AUD) de fonds ASX Betashares |
@@ -35,15 +35,17 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 | `boe` | macro | 8 | 0 | Bank of England : Bank Rate, SONIA et rendements Gilts UK 5Y/10Y/20Y (par & zéro-coupon) |
 | `damodaran` | macro | 8 | 0 | Valorisations annuelles S&P 500 et primes de risque implicites (FCFE/DDM) NYU Stern |
 | `fred` | macro | 8 | 0 | Séries macro US API v1 éligibles aux clichés point-in-time ALFRED (`sync_vintage`) |
+| `dbnomics` | macro | 6 | 1 | Agrégateur macro DBnomics (OECD CLI `FRA`, `USA`, `G7`, `DEU`, `JPN`, `CHN`) |
 | `bundesbank` | macro | 5 | 0 | Rendements quotidiens des Bunds allemands (benchmark 10Y `BBSSY` + courbe 2Y/5Y/10Y/30Y `BBSIS`) |
+| `japan_mof` | macro | 5 | 0 | Rendements quotidiens des JGB japonais (2Y/5Y/10Y/20Y/30Y, Ministère des Finances du Japon) |
 | `cboe_put_call` | macro | 4 | 1 | Ratios volume put/call Cboe (Total, Index, Equity, ETP) |
 | `eia` | macro | 4 | 0 | Pétrole WTI/Brent, gaz Henry Hub quotidiens et stocks hebdomadaires de brut US |
+| `ny_fed_acm` | macro | 3 | 0 | NY Fed Adrian-Crump-Moench (ACM) Treasury Term Premia quotidiens (`2Y`, `5Y`, `10Y`, depuis 1961) |
+| `stoxx` | macro | 3 | 0 | EURO STOXX 50, STOXX Europe 600 Net Return EUR et volatilité implicite VSTOXX (`v2tx`) |
 | `treasury_fiscal` | macro | 3 | 0 | Dette publique américaine *Debt to the Penny* |
 | `euronext` | macro | 2 | 0 | Indices CAC 40 Gross & Net Total Return (fenêtre glissante 2 ans) |
 | `frankfurter` | macro | 2 | 0 | Taux de change de référence BCE via Frankfurter v2 |
-| `stoxx` | macro | 2 | 0 | EURO STOXX 50 et STOXX Europe 600 Net Return EUR |
 | `cnn_mirror` | macro | 1 | 0 | Score CNN Fear & Greed (via miroir tiers) |
-| `dbnomics` | macro | 1 | 1 | Agrégateur macro DBnomics (ex. OECD CLI) |
 | `goldprice` | macro | 1 | 0 | Prix de référence quotidien de l'or en USD |
 | `ny_fed_gscpi` | macro | 1 | 0 | NY Fed Global Supply Chain Pressure Index (mensuel depuis 1998) |
 | `stockquote` | macro | 1 | 0 | S&P 500 Total Return quotidien depuis 1988 (miroir tiers) |
@@ -52,7 +54,7 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 | `alpha_vantage` | market | 0 | 0 | Connecteur prêt (`compact` vérifié ; `full` payant) |
 | `insee` | macro | 0 | 0 | Connecteur Melodi prêt (`insee_dimensions`, `register_insee_series`) |
 | `stooq` | market | 0 | 0 | Connecteur prêt (vérification navigateur active sur l'hôte) |
-| **Total** | | **1 433** | **236** | **1 669 séries enregistrées / exposées** |
+| **Total** | | **1 464** | **236** | **1 700 séries enregistrées / exposées** |
 
 ## Démarrage pour un autre projet Python
 
@@ -299,6 +301,8 @@ print(fd.sync(["COT_SP500_LEV_NET", "DAMODARAN_IMPLIED_ERP_FCFE", "CLEVFED_EXP_I
 * **AQR Data Library (`aqr`)** : rendements mensuels en décimal des facteurs académiques **QMJ** (*Quality Minus Junk*) et **BAB** (*Betting Against Beta*) pour `USA`, `Global`, `Global Ex USA`, `Europe`, `North America` et `Pacific`, lus depuis les classeurs XLSX publics d'AQR (attribution requise : *AQR Capital Management, LLC* ; portefeuilles de recherche hypothétiques, non des performances de fonds réels). Les requêtes HTTP sont mutualisées par classeur au sein d'un appel `sync`. Exemple : `fd.register_aqr_factor("AQR_QMJ_GLOBAL", "qmj/Global")`.
 * **Robert Shiller (`shiller`)** : données mensuelles longues du marché américain depuis 1871 (CAPE / P/E10, TR CAPE, Excess CAPE Yield, S&P 500 réel TR, dividendes, bénéfices, GS10, real total bond return) lues depuis le classeur officiel `ie_data.xls` découvert sur `shillerdata.com` (via `xlrd`, requêtes mutualisées). Les derniers mois peuvent contenir des estimations provisoires (`as_of` indisponible). Exemple : `fd.register_shiller_series("SHILLER_CAPE", "cape")`.
 * **NY Fed GSCPI (`ny_fed_gscpi`)** : *Global Supply Chain Pressure Index* mensuel depuis 1998 (en écarts-types par rapport à la moyenne historique), lu depuis le classeur officiel de la Fed de New York (`fd.register_ny_fed_gscpi()`).
+* **NY Fed ACM Term Premia (`ny_fed_acm`)** : primes de terme et rendements ajustés quotidiens des Treasuries américains du modèle Adrian-Crump-Moench (`ACMTP01`–`ACMTP10`, `ACMY01`–`ACMY10`, depuis 1961), lus depuis `ACMTermPremium.xls` avec mutualisation HTTP. Exemple : `fd.register_ny_fed_acm("NYFED_ACM_TP_10Y", "ACMTP10")`.
+* **Japan MoF JGB (`japan_mof`)** : courbe quotidienne des rendements souverains japonais (`1Y` à `40Y`, depuis 1974 selon maturité) lue depuis les fichiers CSV officiels du Ministère des Finances du Japon (`jgbcme_all.csv` + `jgbcme.csv`), avec mutualisation HTTP. Exemple : `fd.register_japan_jgb("JGB_10Y", "10Y")`.
 * **Geopolitical Risk Index (`gpr`)** : indices mensuels depuis 1900 (`gprh`, `gprht`, `gprha`) / 1985 (`gpr`, `gprt`, `gpra`) et quotidiens depuis 1985 (`gprd`, `gprd_act`, `gprd_threat`, `gprd_ma30`) de Dario Caldara et Matteo Iacoviello, lus depuis les classeurs `.xls` officiels avec mutualisation HTTP par fichier. Exemple : `fd.register_gpr_series("GPR_DAILY", "gprd")`.
 
 `fd.register_catalog("CBOE_PUT_CALL_TOTAL")` et les variantes `INDEX`, `EQUITY`, `ETP` et `SPX` donnent le rapport **volume de puts / volume de calls**, pas l'open interest. Les archives Cboe sont figées au 4 octobre 2019 : TOTAL commence en 1995, INDEX et EQUITY en 2003, ETP en 2006 et SPX en 2010. Pour TOTAL, INDEX, EQUITY et ETP, le premier chargement ajoute la dernière séance américaine disponible aux archives. Les synchronisations incrémentales rattrapent ensuite les séances depuis la dernière date stockée. Le trou initial entre l’archive et la première séance collectée se comble par une opération explicite. Pour les récupérer explicitement, utiliser par exemple `fd.backfill_cboe_put_call("CBOE_PUT_CALL_TOTAL", "2026-11-01", "2026-11-20")` : une requête par jour ouvré est effectuée. Les jours fériés sont contrôlés auprès de Cboe. Le SPX archivé n'est pas raccordé à l'agrégat actuel SPX+SPXW+SPXO, de définition différente. Les observations manquantes et les changements de périmètre restent à examiner ; aucun calendrier complet n'est garanti.
@@ -316,7 +320,7 @@ Stooq fournit des séries quotidiennes OHLCV. Utiliser le symbole source complet
 
 Le même connecteur Cboe accepte les indices de stratégie `BXM`, `BXY`, `BXMD`, `BXD`, `BXR`, `BXRD`, `PPUT`, `PUTR`, `PUTY`, `PTLT`, `WPTR`, `WPUT` et `PWT`, par exemple `fd.register_cboe_series("CBOE_BXY", "BXY")` puis `fd.sync("CBOE_BXY", full=True)`. Ce sont des indices de performance totale de stratégies hypothétiques, non des ETF ; frais et exécution réels peuvent différer. La date de lancement figure dans les métadonnées : l'historique antérieur est rétrospectif. La couverture est celle du CSV fourni et peut être plus courte que l'historique théorique annoncé par Cboe. Droits de réutilisation à vérifier auprès de Cboe.
 
-Les indices `VIX`, `VIX3M`, `VIX9D` et `VVIX` de Cboe sont stockés en points d'indice, sans devise, sous forme de clôtures quotidiennes. Les autres colonnes OHLCV restent vides ; aucune heure de publication n'est déduite du jour. Une synchronisation ordinaire reprend à la dernière date renseignée, `full=True` compare tout l'historique. Pour Cboe, le fichier complet est téléchargé puis filtré localement. `as_of` ne s'applique pas à ces séries de marché. Le niveau d'un indice de volatilité n'est pas un prix d'actif négociable.
+Les indices `VIX`, `VIX1D`, `VIX9D`, `VIX3M`, `VIX6M`, `VVIX` et `SKEW` de Cboe sont stockés en points d'indice, sans devise, sous forme de clôtures quotidiennes (idem pour `STOXX_VSTOXX` via `fd.register_stoxx_index("STOXX_VSTOXX", "v2tx")`, lu depuis le CSV officiel STOXX `h_v2tx.txt` depuis 1999). Les autres colonnes OHLCV restent vides ; aucune heure de publication n'est déduite du jour. Une synchronisation ordinaire reprend à la dernière date renseignée, `full=True` compare tout l'historique. Pour Cboe, le fichier complet est téléchargé puis filtré localement. `as_of` ne s'applique pas à ces séries de marché. Le niveau d'un indice de volatilité n'est pas un prix d'actif négociable.
 
 ### Changes BCE via Frankfurter
 

@@ -17,7 +17,7 @@ from . import database, register as _register, validate
 from .api import metadata, search_catalog
 from .providers import (
     alpha_vantage, amundi, aqr, betashares, bis, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, ecb, eia, euronext, eurostat,
-    frankfurter, fred, goldprice, gpr, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
+    frankfurter, fred, goldprice, gpr, insee, japan_mof, ken_french, msci, ny_fed, openfigi, pink_sheet,
     safe_rate, sec_edgar, shiller, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
 )
@@ -65,6 +65,8 @@ PROVIDERS = {
     "shiller": shiller.fetch,
     "gpr": gpr.fetch,
     "ny_fed_gscpi": ny_fed.fetch_gscpi,
+    "ny_fed_acm": ny_fed.fetch_acm,
+    "japan_mof": japan_mof.fetch,
 }
 
 _MARKET_RULES = {
@@ -89,6 +91,8 @@ _MACRO_RULES = {
     "aqr": {"shared_http": True},
     "shiller": {"shared_http": True},
     "gpr": {"shared_http": True},
+    "ny_fed_acm": {"shared_http": True},
+    "japan_mof": {"shared_http": True},
     "bundesbank": {"check_definition": True, "check_unit": True},
     "cnn_mirror": {"merge_quality": True},
     "amundi": {"merge_quality": True},
@@ -421,7 +425,7 @@ def _sync_macro(series_id, info, provider, start, end, started, request_shared, 
             raise ValueError(f"{provider} series definition changed; review before syncing")
     if rule.get("check_unit", True) and data["unit"] != info["unit"]:
         raise ValueError("Provider frequency or unit differs from registered definition")
-    quality = validate.observations(data["observations"], relative_moves=provider not in ("ken_french", "aqr", "ny_fed_gscpi"))
+    quality = validate.observations(data["observations"], relative_moves=provider not in ("ken_french", "aqr", "ny_fed_gscpi", "ny_fed_acm"))
     rows = _window(data["observations"], "observation_date", start, end)
     if rule.get("merge_quality") and "quality" in data:
         quality.update(data["quality"])

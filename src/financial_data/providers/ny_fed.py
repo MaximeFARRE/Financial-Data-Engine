@@ -7,6 +7,16 @@ import math
 from urllib.parse import urlencode
 
 GSCPI_URL = "https://www.newyorkfed.org/medialibrary/research/interactives/gscpi/downloads/gscpi_data.xlsx"
+ACM_URL = "https://www.newyorkfed.org/medialibrary/media/research/data_indicators/ACMTermPremium.xls"
+ACM_SERIES = {
+    "ACMTP01": "NY Fed ACM 1-Year Treasury Term Premium",
+    "ACMTP02": "NY Fed ACM 2-Year Treasury Term Premium",
+    "ACMTP05": "NY Fed ACM 5-Year Treasury Term Premium",
+    "ACMTP10": "NY Fed ACM 10-Year Treasury Term Premium",
+    "ACMY02": "NY Fed ACM 2-Year Fitted Treasury Yield",
+    "ACMY05": "NY Fed ACM 5-Year Fitted Treasury Yield",
+    "ACMY10": "NY Fed ACM 10-Year Fitted Treasury Yield",
+}
 
 _GROUP = {"SOFR": "secured", "TGCR": "secured", "BGCR": "secured", "EFFR": "unsecured", "OBFR": "unsecured", "SOFRAI": "secured"}
 _DETAIL_FIELDS = {"percentPercentile1", "percentPercentile25", "percentPercentile75", "percentPercentile99", "volumeInBillions"}
@@ -125,3 +135,57 @@ def fetch_gscpi(code, start, request):
     if not header_found or (not rows and not start):
         raise ValueError("NY Fed GSCPI data missing or unexpected format")
     return {"frequency": "M", "unit": "standard deviations from average", "observations": rows}
+
+
+def fetch_acm(code, start, request):
+    """Read daily Adrian-Crump-Moench (ACM) Treasury term premia or fitted yields."""
+    if not isinstance(code, str) or code not in ACM_SERIES:
+        raise ValueError("Unsupported NY Fed ACM series code")
+    raw = request(ACM_URL)
+    sheet_name = "ACM Daily"
+    if raw[:4] == b"PK\x03\x04":
+        import openpyxl
+        wb = openpyxl.load_workbook(BytesIO(raw), read_only=True, data_only=True)
+        try:
+            if sheet_name not in wb.sheetnames:
+                raise ValueError(f"NY Fed ACM worksheet missing: {sheet_name}")
+            iter_rows = list(wb[sheet_name].iter_rows(values_only=True))
+        finally:
+            wb.close()
+        datemode = None
+    else:
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=raw)
+        if sheet_name not in wb.sheet_names():
+            raise ValueError(f"NY Fed ACM worksheet missing: {sheet_name}")
+        ws = wb.sheet_by_name(sheet_name)
+        iter_rows = [[ws.cell_value(r, c) for c in range(ws.ncols)] for r in range(ws.nrows)]
+        datemode = wb.datemode
+    if not iter_rows:
+        raise ValueError("NY Fed ACM workbook is empty")
+    headers = [str(cell).strip() if cell is not None else "" for cell in iter_rows[0]]
+    if "DATE" not in headers or code not in headers:
+        raise ValueError(f"NY Fed ACM column missing: {code}")
+    date_idx, val_idx = headers.index("DATE"), headers.index(code)
+    rows = []
+    for row in iter_rows[1:]:
+        if not row or date_idx >= len(row):
+            continue
+        day = _parse_gscpi_date(row[date_idx], datemode)
+        if day is None:
+            continue
+        if start and day < start:
+            continue
+        raw_val = row[val_idx] if val_idx < len(row) else None
+        if raw_val in ("", None, "NA"):
+            val = None
+        else:
+            if isinstance(raw_val, bool):
+                raise ValueError(f"Invalid NY Fed ACM value on {day}")
+            val = float(raw_val)
+            if not math.isfinite(val):
+                raise ValueError(f"Invalid NY Fed ACM value on {day}")
+        rows.append({"observation_date": day, "value": val, "status": None})
+    if not rows and not start:
+        raise ValueError("NY Fed ACM returned no observations")
+    return {"frequency": "D", "unit": "percent per annum", "observations": rows}

@@ -247,3 +247,70 @@ def test_ny_fed_gscpi_supports_xlsx_and_xls(tmp_path, monkeypatch):
     assert res["status"] == "success" and res["rows_new"] == 2
     assert fd.get("NYFED_GSCPI").loc["2026-11-30"] == pytest.approx(1.0787)
 
+
+def test_cboe_skew_vix6m_vix1d_and_stoxx_vstoxx(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    fd.init()
+    def fake_req(url):
+        if "SKEW_History.csv" in url:
+            return b"DATE,SKEW\n12/10/2026,139.5\n12/11/2026,140.92\n"
+        if "VIX6M_History.csv" in url:
+            return b"DATE,OPEN,HIGH,LOW,CLOSE\n12/11/2026,25.6,25.8,24.4,24.89\n"
+        if "VIX1D_History.csv" in url:
+            return b"DATE,OPEN,HIGH,LOW,CLOSE\n12/11/2026,21.0,24.8,18.6,24.0\n"
+        if "h_v2tx.txt" in url:
+            return b"Date;Symbol;Indexvalue\n10.12.2026;V2TX;18.742\n11.12.2026;V2TX;19.3744\n"
+        raise AssertionError(url)
+    monkeypatch.setattr(sync_module, "_request", fake_req)
+    fd.register_cboe_series("CBOE_SKEW", "SKEW")
+    fd.register_cboe_series("CBOE_VIX6M", "VIX6M")
+    fd.register_cboe_series("CBOE_VIX1D", "VIX1D")
+    fd.register_stoxx_index("STOXX_VSTOXX", "v2tx")
+    results = fd.sync(["CBOE_SKEW", "CBOE_VIX6M", "CBOE_VIX1D", "STOXX_VSTOXX"], full=True)
+    assert all(r["status"] == "success" for r in results)
+    assert fd.get("CBOE_SKEW").loc["2026-12-11"] == pytest.approx(140.92)
+    assert fd.get("CBOE_VIX6M").loc["2026-12-11"] == pytest.approx(24.89)
+    assert fd.get("STOXX_VSTOXX").loc["2026-12-11"] == pytest.approx(19.3744)
+    assert fd.metadata("STOXX_VSTOXX")["value_kind"] == "implied volatility index"
+
+
+def test_ny_fed_acm_and_japan_mof_jgb_with_shared_http(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    fd.init()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "ACM Daily"
+    ws.append(["DATE", "ACMTP02", "ACMTP05", "ACMTP10"])
+    ws.append(["09-Dec-2026", 0.06, 0.25, 0.62])
+    ws.append(["10-Dec-2026", 0.073, 0.27, 0.65])
+    acm_buf = BytesIO()
+    wb.save(acm_buf)
+
+    jgb_hist = b"Interest Rate,,,(Unit : %)\nDate,2Y,10Y\n2026/11/30,1.804,2.71\n"
+    jgb_curr = b"Interest Rate (Dec 2026),,,(Unit : %)\nDate,2Y,10Y\n2026/12/1,1.81,2.724\n"
+
+    calls = []
+    def fake_req(url):
+        calls.append(url)
+        if "ACMTermPremium" in url:
+            return acm_buf.getvalue()
+        if "jgbcme_all.csv" in url:
+            return jgb_hist
+        if "jgbcme.csv" in url:
+            return jgb_curr
+        raise AssertionError(url)
+
+    monkeypatch.setattr(sync_module, "_request", fake_req)
+    fd.register_ny_fed_acm("NYFED_ACM_TP_2Y", "ACMTP02")
+    fd.register_ny_fed_acm("NYFED_ACM_TP_10Y", "ACMTP10")
+    fd.register_japan_jgb("JGB_2Y", "2Y")
+    fd.register_japan_jgb("JGB_10Y", "10Y")
+    results = fd.sync(["NYFED_ACM_TP_2Y", "NYFED_ACM_TP_10Y", "JGB_2Y", "JGB_10Y"], full=True)
+    assert all(r["status"] == "success" for r in results)
+    assert sum("ACMTermPremium" in u for u in calls) == 1
+    assert sum("jgbcme.csv" in u for u in calls) == 1
+    assert fd.get("NYFED_ACM_TP_10Y").loc["2026-12-10"] == pytest.approx(0.65)
+    assert fd.get("JGB_10Y").loc["2026-11-30"] == pytest.approx(2.71)
+    assert fd.get("JGB_10Y").loc["2026-12-01"] == pytest.approx(2.724)
+
+

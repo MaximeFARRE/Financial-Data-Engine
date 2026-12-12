@@ -12,7 +12,7 @@ from . import database, validate
 from .api import search_catalog
 from .providers import (
     amundi, aqr, betashares, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, gpr, insee,
-    ken_french, msci, ny_fed, pink_sheet, safe_rate, sec_edgar, shiller, ssga, stoxx, treasury_fiscal,
+    japan_mof, ken_french, msci, ny_fed, pink_sheet, safe_rate, sec_edgar, shiller, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
 
@@ -166,6 +166,9 @@ _CATALOG_REGISTRARS = {
     "shiller": lambda item: register_shiller_series(item.series_id, item.provider_code),
     "gpr": lambda item: register_gpr_series(item.series_id, item.provider_code),
     "ny_fed_gscpi": lambda item: register_ny_fed_gscpi(item.series_id),
+    "ny_fed_acm": lambda item: register_ny_fed_acm(item.series_id, item.provider_code),
+    "japan_mof": lambda item: register_japan_jgb(item.series_id, item.provider_code),
+    "stoxx": lambda item: register_stoxx_index(item.series_id, item.provider_code),
 }
 
 
@@ -191,16 +194,19 @@ def register_catalog(series_id):
 
 
 def register_stoxx_index(series_id, provider_code):
-    """Register a verified STOXX net total return index."""
+    """Register a verified STOXX net total return or VSTOXX volatility index."""
     if not isinstance(series_id, str) or not series_id.strip() or provider_code not in stoxx.INDICES:
         raise ValueError("A series id and supported STOXX index are required")
     name, isin = stoxx.INDICES[provider_code]
+    is_vol = provider_code == "v2tx"
     database.write_series(dict(
         series_id=series_id, name=name, kind="macro", provider="stoxx",
-        provider_code=provider_code, frequency="D", unit="index points", currency="EUR",
-        value_kind="index level", adjustment="net total return",
-        metadata={"source_url": "https://stoxx.com/index/" + provider_code + "/", "isin": isin,
-                  "publication_time": "unknown"},
+        provider_code=provider_code, frequency="D", unit="index points",
+        currency=None if is_vol else "EUR",
+        value_kind="implied volatility index" if is_vol else "index level",
+        adjustment="not applicable" if is_vol else "net total return",
+        metadata={"source_url": stoxx.VSTOXX_URL if is_vol else ("https://stoxx.com/index/" + provider_code + "/"),
+                  "isin": isin, "publication_time": "unknown"},
     ))
 
 
@@ -759,6 +765,41 @@ def register_ny_fed_gscpi(series_id="NYFED_GSCPI"):
             "source": "Federal Reserve Bank of New York",
             "source_url": ny_fed.GSCPI_URL,
             "publication_time": "unknown (monthly release; historical revisions possible)",
+        },
+    ))
+
+
+def register_ny_fed_acm(series_id, code):
+    """Register one daily NY Fed ACM Treasury term premium or fitted yield series (since 1961)."""
+    _require_id(series_id)
+    if not isinstance(code, str) or code not in ny_fed.ACM_SERIES:
+        raise ValueError("Unsupported NY Fed ACM series code")
+    database.write_series(dict(
+        series_id=series_id, name=ny_fed.ACM_SERIES[code], kind="macro",
+        provider="ny_fed_acm", provider_code=code, frequency="D",
+        unit="percent per annum", currency="USD",
+        value_kind="treasury term premium" if code.startswith("ACMTP") else "fitted treasury yield",
+        metadata={
+            "source": "Federal Reserve Bank of New York (Adrian-Crump-Moench)",
+            "source_url": ny_fed.ACM_URL,
+            "publication_time": "unknown (model estimate; may be re-estimated)",
+        },
+    ))
+
+
+def register_japan_jgb(series_id, maturity):
+    """Register one daily Japan Ministry of Finance JGB constant-maturity yield series."""
+    _require_id(series_id)
+    if not isinstance(maturity, str) or maturity not in japan_mof.MATURITIES:
+        raise ValueError("Unsupported Japan MoF JGB maturity")
+    database.write_series(dict(
+        series_id=series_id, name=f"Japan Government Bond {maturity} Yield (MoF, daily)",
+        kind="macro", provider="japan_mof", provider_code=maturity, frequency="D",
+        unit="percent per annum", currency="JPY", value_kind="sovereign constant-maturity yield",
+        metadata={
+            "source": "Ministry of Finance Japan",
+            "source_url": japan_mof.CURRENT_URL,
+            "publication_time": "unknown",
         },
     ))
 

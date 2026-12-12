@@ -6,7 +6,7 @@ from io import StringIO
 from zoneinfo import ZoneInfo
 
 
-_COLUMNS = {"VIX": "CLOSE", "VIX3M": "CLOSE", "VIX9D": "CLOSE", "VVIX": "VVIX"}
+_COLUMNS = {"VIX": "CLOSE", "VIX3M": "CLOSE", "VIX9D": "CLOSE", "VIX6M": "CLOSE", "VIX1D": "CLOSE", "VVIX": "VVIX", "SKEW": "SKEW"}
 
 # Name and official launch date; observations before launch are back-tested.
 STRATEGY_INDICES = {
