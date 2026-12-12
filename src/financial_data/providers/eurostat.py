@@ -68,11 +68,17 @@ def fetch(code, start, request):
     if any(len(categories[key]) != 1 or categories[key][0] != value for key, value in selection.items()):
         raise ValueError("Eurostat returned multiple or unexpected dimension values")
     frequency = selection.get("freq")
-    if frequency not in ("A", "Q", "M") or "unit" not in selection:
+    has_unit_dim = "unit" in ids
+    if frequency not in ("A", "Q", "M") or (has_unit_dim and "unit" not in selection):
         raise ValueError("Eurostat frequency and unit must be explicitly selected")
-    unit = dimensions["unit"]["category"].get("label", {}).get(selection["unit"])
-    if not unit:
-        raise ValueError("Eurostat unit label is missing")
+    if has_unit_dim:
+        unit = dimensions["unit"]["category"].get("label", {}).get(selection["unit"])
+        if not unit:
+            raise ValueError("Eurostat unit label is missing")
+    else:
+        indic_code = selection.get("indic")
+        unit = (dimensions.get("indic", {}).get("category", {}).get("label", {}).get(indic_code)
+                if indic_code else None) or "index / balance"
     reported_dataset = payload.get("extension", {}).get("id")
     if reported_dataset and reported_dataset.upper() != dataset.upper():
         raise ValueError("Eurostat returned a different dataset")

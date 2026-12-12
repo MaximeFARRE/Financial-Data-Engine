@@ -8,7 +8,8 @@ from .indicators import (
     sortino_ratio, spread, tracking_error, volatility, wma, zscore,
 )
 from .register import (
-    import_manual_csv, register_betashares_fund, register_catalog, register_cboe_put_call, register_cboe_series,
+    import_manual_csv, register_aqr_factor, register_betashares_fund, register_boe_series, register_bundesbank_series,
+    register_catalog, register_cboe_put_call, register_cboe_series,
     register_cftc_cot, register_cleveland_fed_series, register_damodaran_series,
     register_dbnomics_series, register_eia_series, register_euronext_index,
     register_eurostat_series, register_fear_greed, register_frankfurter_ecb_rate,
@@ -33,6 +34,7 @@ __all__ = [
     "register_euronext_index", "register_fred_public", "register_dbnomics_series",
     "register_betashares_fund", "register_cboe_series", "register_cboe_put_call", "register_fear_greed",
     "register_cftc_cot", "register_damodaran_series", "register_cleveland_fed_series", "register_sec_edgar",
+    "register_bundesbank_series", "register_boe_series", "register_aqr_factor",
     "register_manual_series", "import_manual_csv",
     "backfill_cboe_put_call", "register_ssga_nav", "register_stooq_series",
     "register_eurostat_series", "register_frankfurter_ecb_rate",

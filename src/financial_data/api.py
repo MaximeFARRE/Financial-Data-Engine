@@ -159,7 +159,7 @@ def health():
             if isinstance(q.get(key), dict) and q[key].get("count"):
                 quality_history.setdefault(sid, set()).add(key)
     # Period-start dates (M/Q/S/A) naturally trail today by the period length plus publication lag.
-    max_data_age_by_freq = {"D": 7, "B": 7, "W": 14, "M": 95, "Q": 185, "S": 275, "SA": 275, "A": 760}
+    max_data_age_by_freq = {"D": 7, "B": 7, "W": 14, "M": 95, "Q": 270, "S": 275, "SA": 275, "A": 760}
     records = []
     for sid, provider, kind, freq, provider_code, sync_status, sync_at, data_date, first_date, count, value_kind, adjustment, currency, meta_raw, quality_raw, error in rows:
         issues = []

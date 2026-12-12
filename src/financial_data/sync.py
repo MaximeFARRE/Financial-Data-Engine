@@ -16,7 +16,7 @@ import requests
 from . import database, register as _register, validate
 from .api import metadata, search_catalog
 from .providers import (
-    alpha_vantage, amundi, betashares, bis, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, ecb, eia, euronext, eurostat,
+    alpha_vantage, amundi, aqr, betashares, bis, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, ecb, eia, euronext, eurostat,
     frankfurter, fred, goldprice, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
     safe_rate, sec_edgar, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
@@ -59,6 +59,9 @@ PROVIDERS = {
     "damodaran": damodaran.fetch,
     "cleveland_fed": cleveland_fed.fetch,
     "sec_edgar": sec_edgar.fetch,
+    "bundesbank": bundesbank.fetch,
+    "boe": boe.fetch,
+    "aqr": aqr.fetch,
 }
 
 _MARKET_RULES = {
@@ -80,6 +83,8 @@ _MACRO_RULES = {
     "damodaran": {"shared_http": True},
     "cleveland_fed": {"shared_http": True},
     "sec_edgar": {"shared_http": True},
+    "aqr": {"shared_http": True},
+    "bundesbank": {"check_definition": True, "check_unit": True},
     "cnn_mirror": {"merge_quality": True},
     "amundi": {"merge_quality": True},
     "dbnomics": {"check_definition": True, "check_unit": False, "caller_unit": True},
@@ -411,7 +416,7 @@ def _sync_macro(series_id, info, provider, start, end, started, request_shared, 
             raise ValueError(f"{provider} series definition changed; review before syncing")
     if rule.get("check_unit", True) and data["unit"] != info["unit"]:
         raise ValueError("Provider frequency or unit differs from registered definition")
-    quality = validate.observations(data["observations"], relative_moves=provider != "ken_french")
+    quality = validate.observations(data["observations"], relative_moves=provider not in ("ken_french", "aqr"))
     rows = _window(data["observations"], "observation_date", start, end)
     if rule.get("merge_quality") and "quality" in data:
         quality.update(data["quality"])

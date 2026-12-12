@@ -19,7 +19,7 @@ def fetch(code, start, request):
     reader = csv.DictReader(StringIO(request(url).decode("utf-8-sig")))
     rows = list(reader)
     parts = key.split(".")
-    if not rows or not reader.fieldnames or not {"FREQ", "UNIT_MEASURE", "UNIT_MULT", "TIME_PERIOD", "OBS_VALUE", "OBS_STATUS"}.issubset(reader.fieldnames):
+    if not rows or not reader.fieldnames or not {"FREQ", "UNIT_MEASURE", "TIME_PERIOD", "OBS_VALUE", "OBS_STATUS"}.issubset(reader.fieldnames):
         raise ValueError("BIS returned no observations or invalid CSV")
     dimensions = reader.fieldnames[:len(parts)]
     if dimensions[0] != "FREQ" or any([row[col] for col in dimensions] != parts for row in rows):
@@ -31,6 +31,6 @@ def fetch(code, start, request):
     for row in rows:
         value = row["OBS_VALUE"]
         observations.append({"observation_date": _date(row["TIME_PERIOD"]),
-                             "value": float(value) * 10 ** int(row["UNIT_MULT"] or "0") if value else None,
+                             "value": float(value) * 10 ** int(row.get("UNIT_MULT") or "0") if value else None,
                              "status": row["OBS_STATUS"] or None})
     return {"frequency": frequency, "unit": unit, "observations": observations}

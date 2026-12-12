@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from . import database, validate
 from .api import search_catalog
 from .providers import (
-    amundi, betashares, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
+    amundi, aqr, betashares, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
     ken_french, msci, ny_fed, pink_sheet, safe_rate, sec_edgar, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
@@ -160,6 +160,9 @@ _CATALOG_REGISTRARS = {
     "sec_edgar": lambda item: register_sec_edgar(item.series_id, *item.provider_code.split("/")[:1], item.provider_code.split("/")[2],
                                                  taxonomy=item.provider_code.split("/")[1], unit=item.provider_code.split("/")[3],
                                                  period=item.provider_code.split("/")[4], name=item["name"]),
+    "bundesbank": lambda item: register_bundesbank_series(item.series_id, item["name"], item.provider_code),
+    "boe": lambda item: register_boe_series(item.series_id, item.provider_code, name=item["name"]),
+    "aqr": lambda item: register_aqr_factor(item.series_id, item.provider_code),
 }
 
 
@@ -642,6 +645,65 @@ def register_sec_edgar(series_id, ticker_or_cik, concept, *, taxonomy="us-gaap",
             "fact_kind": data["fact_kind"],
             "vintage_date_meaning": "SEC filing date (filed); intraday timestamp not assumed",
             "source_url": f"{sec_edgar.CONCEPT_BASE}CIK{cik}/{taxonomy}/{concept}.json",
+        },
+    ))
+
+
+def register_bundesbank_series(series_id, name, provider_code, *, currency="EUR", value_kind="sovereign yield"):
+    """Register one Deutsche Bundesbank SDMX series after validating its live definition."""
+    if not all(isinstance(x, str) and x.strip() for x in (series_id, name, provider_code)):
+        raise ValueError("Series id, name and Bundesbank code are required")
+    data = bundesbank.fetch(provider_code, None, _request)
+    validate.observations(data["observations"])
+    flow, _, key = provider_code.partition("/")
+    database.write_series(dict(
+        series_id=series_id, name=name.strip(), kind="macro", provider="bundesbank",
+        provider_code=provider_code, frequency=data["frequency"], unit=data["unit"],
+        currency=currency, value_kind=value_kind,
+        metadata={
+            "source_definition": data["definition"],
+            "source": "Deutsche Bundesbank",
+            "source_url": f"https://api.statistiken.bundesbank.de/rest/data/{flow}/{key}",
+            "publication_time": "unknown",
+        },
+    ))
+
+
+def register_boe_series(series_id, code, *, name=None):
+    """Register one Bank of England IADB daily policy rate or Gilt yield series."""
+    _require_id(series_id)
+    if not isinstance(code, str) or code not in boe.SERIES:
+        raise ValueError("Unsupported Bank of England series code")
+    default_name, unit, value_kind = boe.SERIES[code]
+    database.write_series(dict(
+        series_id=series_id, name=(name.strip() if isinstance(name, str) and name.strip() else default_name),
+        kind="macro", provider="boe", provider_code=code, frequency="D",
+        unit=unit, currency="GBP", value_kind=value_kind,
+        metadata={
+            "source": "Bank of England IADB",
+            "source_url": "https://www.bankofengland.co.uk/boeapps/database/",
+            "publication_time": "unknown",
+        },
+    ))
+
+
+def register_aqr_factor(series_id, code):
+    """Register one monthly AQR Data Library academic factor return series (QMJ or BAB)."""
+    _require_id(series_id)
+    dataset, region = aqr.parse_code(code)
+    url, sheet_name, label = aqr.DATASETS[dataset]
+    database.write_series(dict(
+        series_id=series_id, name=f"AQR {label} — {region}", kind="macro",
+        provider="aqr", provider_code=code, frequency="M",
+        unit="ratio (decimal)", currency="USD", value_kind="long-short factor monthly return",
+        metadata={
+            "source": "AQR Capital Management, LLC",
+            "citation": "AQR Capital Management, LLC",
+            "source_url": url,
+            "sheet": sheet_name,
+            "research_data": True,
+            "note": "hypothetical academic research factor portfolio; not a live fund return",
+            "publication_time": "unknown",
         },
     ))
 
