@@ -2,7 +2,57 @@
 
 Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker, contrôler et exploiter des données financières. Elle doit servir à Portfolio Engine et à d'autres applications, sans les coupler aux API des fournisseurs.
 
-> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/Bundesbank/Bank of England/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York/Frankfurter/BIS/INSEE/EIA/CFTC COT/Damodaran/Cleveland Fed/SEC EDGAR/AQR, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
+> **État : consolidation phase 4.** Lectures locales, synchronisation macro FRED (API v1 + clichés ALFRED + public)/BCE/Bundesbank/Bank of England/DBnomics/Banque mondiale/Trésor américain/Eurostat/Fed de New York (taux + GSCPI)/Frankfurter/BIS/INSEE/EIA/CFTC COT/Damodaran/Shiller/Cleveland Fed/GPR/SEC EDGAR/AQR, cours Yahoo Finance (OHLCV, `adjusted_close`, dividendes et splits dans `corporate_actions`), Alpha Vantage (mode `compact` vérifié en ligne ; `full` réservé aux offres payantes), Stooq, indices Cboe, diagnostic `health()` et indicateurs simples.
+
+## Providers connectés et séries récupérées
+
+État de la base locale au 12 décembre 2026 : **1 433 séries actives** (dont 1 431 synchronisées à distance, 1 manuelle et 1 calculée à la lecture) + 236 séries archivées (`discontinued`), réparties sur **42 connecteurs / sources** (39 avec séries actives + 3 connecteurs prêts) :
+
+| Provider | Type | Séries actives | Archivées (`discontinued`) | Données principales |
+|---|---|---:|---:|---|
+| `ecb` | macro | 283 | 231 | HICP, taux de change EUR, courbe des taux BCE, agrégats monétaires, crédit, €STR |
+| `amundi` | macro | 158 | 0 | NAV ajustées et benchmarks d'ETF UCITS Amundi |
+| `world_bank` | macro | 144 | 0 | Indicateurs macro annuels WDI (12 économies majeures) |
+| `yahoo` | market | 125 | 0 | ETF US/UCITS, futures, `^MOVE`, `DX-Y.NYB`, crypto (OHLCV + `adjusted_close` + corporate actions) |
+| `fred_public` | macro | 119 | 0 | Macro US, liquidité Fed, spreads/rendements crédit, récession, GDPNow, volatilité (`VXN`/`RVX`) |
+| `msci` | macro | 96 | 0 | Indices actions Net Total Return quotidiens (zones, pays, secteurs, facteurs, EUR hedged) |
+| `ken_french` | macro | 67 | 0 | Facteurs Fama-French et portefeuilles de recherche quotidiens |
+| `sec_edgar` | macro | 60 | 0 | Fondamentaux XBRL US (revenus, résultat opérationnel/net, OCF, bilan, dette, actions) |
+| `eurostat` | macro | 55 | 0 | HICP, PIB, chômage, production industrielle, enquêtes ESI, immobilier (HPI), ventes détail, dette |
+| `cftc_cot` | macro | 49 | 0 | Positionnement futures hebdomadaire TFF & Disaggregated (indices, taux, FX, matières premières, VIX, BTC) |
+| `bis` | macro | 38 | 0 | Taux directeurs, crédit privé/PIB, Debt Service Ratios (`WS_DSR`), immobilier réel (`WS_SPP`), REER (`WS_EER`) |
+| `ny_fed` | macro | 36 | 3 | Taux de référence USD (SOFR, EFFR, OBFR, TGCR, BGCR, percentiles, volumes, moyennes/indice SOFR) |
+| `ssga` | market | 31 | 0 | Valeurs liquidatives quotidiennes non ajustées d'ETF US State Street |
+| `pink_sheet` | macro | 28 | 0 | Prix mensuels de matières premières Banque mondiale (énergie, métaux, agriculture) |
+| `treasury_yields` | macro | 18 | 0 | Courbe nominale (1M–30Y) et réelle (5Y–30Y) quotidienne du Trésor américain |
+| `cboe` | market | 17 | 0 | Volatilité (`VIX`, `VIX9D`, `VIX3M`, `VVIX`) et 13 indices de stratégies options (`BXM`, `PUTR`, etc.) |
+| `safe_rate` | macro | 11 | 0 | Indices Total Return quotidiens Treasuries US par maturité |
+| `gpr` | macro | 10 | 0 | Geopolitical Risk Index Caldara & Iacoviello (mensuel depuis 1900 + quotidien depuis 1985) |
+| `betashares` | macro | 9 | 0 | Indices de performance totale NAV (AUD) de fonds ASX Betashares |
+| `cleveland_fed` | macro | 9 | 0 | Anticipations d'inflation, primes de risque et taux réels modélisés mensuels |
+| `shiller` | macro | 9 | 0 | Robert Shiller : CAPE (P/E10), TR CAPE, Excess CAPE Yield, S&P 500 réel TR & GS10 depuis 1871 |
+| `aqr` | macro | 8 | 0 | Facteurs mensuels académiques QMJ (*Quality Minus Junk*) et BAB (*Betting Against Beta*) |
+| `boe` | macro | 8 | 0 | Bank of England : Bank Rate, SONIA et rendements Gilts UK 5Y/10Y/20Y (par & zéro-coupon) |
+| `damodaran` | macro | 8 | 0 | Valorisations annuelles S&P 500 et primes de risque implicites (FCFE/DDM) NYU Stern |
+| `fred` | macro | 8 | 0 | Séries macro US API v1 éligibles aux clichés point-in-time ALFRED (`sync_vintage`) |
+| `bundesbank` | macro | 5 | 0 | Rendements quotidiens des Bunds allemands (benchmark 10Y `BBSSY` + courbe 2Y/5Y/10Y/30Y `BBSIS`) |
+| `cboe_put_call` | macro | 4 | 1 | Ratios volume put/call Cboe (Total, Index, Equity, ETP) |
+| `eia` | macro | 4 | 0 | Pétrole WTI/Brent, gaz Henry Hub quotidiens et stocks hebdomadaires de brut US |
+| `treasury_fiscal` | macro | 3 | 0 | Dette publique américaine *Debt to the Penny* |
+| `euronext` | macro | 2 | 0 | Indices CAC 40 Gross & Net Total Return (fenêtre glissante 2 ans) |
+| `frankfurter` | macro | 2 | 0 | Taux de change de référence BCE via Frankfurter v2 |
+| `stoxx` | macro | 2 | 0 | EURO STOXX 50 et STOXX Europe 600 Net Return EUR |
+| `cnn_mirror` | macro | 1 | 0 | Score CNN Fear & Greed (via miroir tiers) |
+| `dbnomics` | macro | 1 | 1 | Agrégateur macro DBnomics (ex. OECD CLI) |
+| `goldprice` | macro | 1 | 0 | Prix de référence quotidien de l'or en USD |
+| `ny_fed_gscpi` | macro | 1 | 0 | NY Fed Global Supply Chain Pressure Index (mensuel depuis 1998) |
+| `stockquote` | macro | 1 | 0 | S&P 500 Total Return quotidien depuis 1988 (miroir tiers) |
+| `manual` | macro | 1 | 0 | Import CSV local (`import_manual_csv`, exclu de la synchro distante) |
+| `computed` | macro | 1 | 0 | `EUR_OVERNIGHT_EONIA_ESTR` (calculé à la lecture depuis les taux BCE) |
+| `alpha_vantage` | market | 0 | 0 | Connecteur prêt (`compact` vérifié ; `full` payant) |
+| `insee` | macro | 0 | 0 | Connecteur Melodi prêt (`insee_dimensions`, `register_insee_series`) |
+| `stooq` | market | 0 | 0 | Connecteur prêt (vérification navigateur active sur l'hôte) |
+| **Total** | | **1 433** | **236** | **1 669 séries enregistrées / exposées** |
 
 ## Démarrage pour un autre projet Python
 
@@ -247,6 +297,9 @@ print(fd.sync(["COT_SP500_LEV_NET", "DAMODARAN_IMPLIED_ERP_FCFE", "CLEVFED_EXP_I
 * **Deutsche Bundesbank (`bundesbank`)** : API SDMX CSV publique sans clé pour les rendements quotidiens des Bunds allemands (`BBSSY` benchmark 10 ans, `BBSIS` courbe 2Y/5Y/10Y/30Y). Exemple : `fd.register_bundesbank_series("BBK_BUND_10Y", "German 10Y Bund Yield", "BBSIS/D.I.ZAR.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A")`. Les décimales allemandes et valeurs manquantes (`.`) sont normalisées, et la clé de série retournée est vérifiée à chaque synchronisation.
 * **Bank of England (`boe`)** : export CSV public IADB sans clé pour les taux quotidiens britanniques (`IUDBEDR` Bank Rate, `IUDSOIA` SONIA, `IUDSNPY`/`IUDMNPY`/`IUDLNPY` Gilts par 5/10/20 ans, `IUDSNZC`/`IUDMNZC`/`IUDLNZC` Gilts zéro-coupon 5/10/20 ans). Exemple : `fd.register_boe_series("BOE_GILT_10Y_PAR", "IUDMNPY")`.
 * **AQR Data Library (`aqr`)** : rendements mensuels en décimal des facteurs académiques **QMJ** (*Quality Minus Junk*) et **BAB** (*Betting Against Beta*) pour `USA`, `Global`, `Global Ex USA`, `Europe`, `North America` et `Pacific`, lus depuis les classeurs XLSX publics d'AQR (attribution requise : *AQR Capital Management, LLC* ; portefeuilles de recherche hypothétiques, non des performances de fonds réels). Les requêtes HTTP sont mutualisées par classeur au sein d'un appel `sync`. Exemple : `fd.register_aqr_factor("AQR_QMJ_GLOBAL", "qmj/Global")`.
+* **Robert Shiller (`shiller`)** : données mensuelles longues du marché américain depuis 1871 (CAPE / P/E10, TR CAPE, Excess CAPE Yield, S&P 500 réel TR, dividendes, bénéfices, GS10, real total bond return) lues depuis le classeur officiel `ie_data.xls` découvert sur `shillerdata.com` (via `xlrd`, requêtes mutualisées). Les derniers mois peuvent contenir des estimations provisoires (`as_of` indisponible). Exemple : `fd.register_shiller_series("SHILLER_CAPE", "cape")`.
+* **NY Fed GSCPI (`ny_fed_gscpi`)** : *Global Supply Chain Pressure Index* mensuel depuis 1998 (en écarts-types par rapport à la moyenne historique), lu depuis le classeur officiel de la Fed de New York (`fd.register_ny_fed_gscpi()`).
+* **Geopolitical Risk Index (`gpr`)** : indices mensuels depuis 1900 (`gprh`, `gprht`, `gprha`) / 1985 (`gpr`, `gprt`, `gpra`) et quotidiens depuis 1985 (`gprd`, `gprd_act`, `gprd_threat`, `gprd_ma30`) de Dario Caldara et Matteo Iacoviello, lus depuis les classeurs `.xls` officiels avec mutualisation HTTP par fichier. Exemple : `fd.register_gpr_series("GPR_DAILY", "gprd")`.
 
 `fd.register_catalog("CBOE_PUT_CALL_TOTAL")` et les variantes `INDEX`, `EQUITY`, `ETP` et `SPX` donnent le rapport **volume de puts / volume de calls**, pas l'open interest. Les archives Cboe sont figées au 4 octobre 2019 : TOTAL commence en 1995, INDEX et EQUITY en 2003, ETP en 2006 et SPX en 2010. Pour TOTAL, INDEX, EQUITY et ETP, le premier chargement ajoute la dernière séance américaine disponible aux archives. Les synchronisations incrémentales rattrapent ensuite les séances depuis la dernière date stockée. Le trou initial entre l’archive et la première séance collectée se comble par une opération explicite. Pour les récupérer explicitement, utiliser par exemple `fd.backfill_cboe_put_call("CBOE_PUT_CALL_TOTAL", "2026-11-01", "2026-11-20")` : une requête par jour ouvré est effectuée. Les jours fériés sont contrôlés auprès de Cboe. Le SPX archivé n'est pas raccordé à l'agrégat actuel SPX+SPXW+SPXO, de définition différente. Les observations manquantes et les changements de périmètre restent à examiner ; aucun calendrier complet n'est garanti.
 

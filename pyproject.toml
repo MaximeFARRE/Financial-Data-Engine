@@ -16,6 +16,7 @@ dependencies = [
   "pytz",  # DuckDB reads TIMESTAMPTZ values through pytz
   "requests>=2.31",
   "openpyxl>=3.1",
+  "xlrd>=2.0",
 ]
 
 [project.scripts]

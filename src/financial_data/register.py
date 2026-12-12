@@ -11,8 +11,8 @@ from urllib.parse import urlencode
 from . import database, validate
 from .api import search_catalog
 from .providers import (
-    amundi, aqr, betashares, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, insee,
-    ken_french, msci, ny_fed, pink_sheet, safe_rate, sec_edgar, ssga, stoxx, treasury_fiscal,
+    amundi, aqr, betashares, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, eia, euronext, eurostat, fred, goldprice, gpr, insee,
+    ken_french, msci, ny_fed, pink_sheet, safe_rate, sec_edgar, shiller, ssga, stoxx, treasury_fiscal,
     treasury_yields, world_bank, yahoo,
 )
 
@@ -163,6 +163,9 @@ _CATALOG_REGISTRARS = {
     "bundesbank": lambda item: register_bundesbank_series(item.series_id, item["name"], item.provider_code),
     "boe": lambda item: register_boe_series(item.series_id, item.provider_code, name=item["name"]),
     "aqr": lambda item: register_aqr_factor(item.series_id, item.provider_code),
+    "shiller": lambda item: register_shiller_series(item.series_id, item.provider_code),
+    "gpr": lambda item: register_gpr_series(item.series_id, item.provider_code),
+    "ny_fed_gscpi": lambda item: register_ny_fed_gscpi(item.series_id),
 }
 
 
@@ -704,6 +707,58 @@ def register_aqr_factor(series_id, code):
             "research_data": True,
             "note": "hypothetical academic research factor portfolio; not a live fund return",
             "publication_time": "unknown",
+        },
+    ))
+
+
+def register_shiller_series(series_id, code):
+    """Register one monthly Robert Shiller long-term US market/CAPE series (since 1871)."""
+    _require_id(series_id)
+    if not isinstance(code, str) or code not in shiller.SERIES:
+        raise ValueError("Unsupported Shiller series code")
+    _, label, unit, value_kind = shiller.SERIES[code]
+    database.write_series(dict(
+        series_id=series_id, name=label, kind="macro", provider="shiller",
+        provider_code=code, frequency="M", unit=unit, currency="USD" if "index points" in unit else None,
+        value_kind=value_kind,
+        metadata={
+            "source": "Robert J. Shiller (Yale / shillerdata.com)",
+            "source_url": shiller.PAGE,
+            "publication_time": "unknown (monthly update; recent months may use provisional estimates)",
+        },
+    ))
+
+
+def register_gpr_series(series_id, code):
+    """Register one Caldara & Iacoviello Geopolitical Risk Index series (monthly or daily)."""
+    _require_id(series_id)
+    if not isinstance(code, str) or code not in gpr.SERIES:
+        raise ValueError("Unsupported GPR series code")
+    url, frequency, column, label = gpr.SERIES[code]
+    database.write_series(dict(
+        series_id=series_id, name=label, kind="macro", provider="gpr",
+        provider_code=code, frequency=frequency, unit="index (1985-2019=100)",
+        value_kind="geopolitical risk index",
+        metadata={
+            "source": "Dario Caldara & Matteo Iacoviello (Federal Reserve Board)",
+            "source_url": url,
+            "source_column": column,
+            "publication_time": "unknown",
+        },
+    ))
+
+
+def register_ny_fed_gscpi(series_id="NYFED_GSCPI"):
+    """Register the monthly New York Fed Global Supply Chain Pressure Index (GSCPI)."""
+    _require_id(series_id)
+    database.write_series(dict(
+        series_id=series_id, name="New York Fed Global Supply Chain Pressure Index (GSCPI)",
+        kind="macro", provider="ny_fed_gscpi", provider_code="GSCPI", frequency="M",
+        unit="standard deviations from average", value_kind="supply chain pressure index",
+        metadata={
+            "source": "Federal Reserve Bank of New York",
+            "source_url": ny_fed.GSCPI_URL,
+            "publication_time": "unknown (monthly release; historical revisions possible)",
         },
     ))
 

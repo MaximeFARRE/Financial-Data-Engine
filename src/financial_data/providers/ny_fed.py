@@ -1,8 +1,12 @@
-"""New York Fed reference rates; dates are effective dates, not publication dates."""
+"""New York Fed reference rates and Global Supply Chain Pressure Index (GSCPI)."""
 
-from datetime import date
+from datetime import date, datetime
+from io import BytesIO
 import json
+import math
 from urllib.parse import urlencode
+
+GSCPI_URL = "https://www.newyorkfed.org/medialibrary/research/interactives/gscpi/downloads/gscpi_data.xlsx"
 
 _GROUP = {"SOFR": "secured", "TGCR": "secured", "BGCR": "secured", "EFFR": "unsecured", "OBFR": "unsecured", "SOFRAI": "secured"}
 _DETAIL_FIELDS = {"percentPercentile1", "percentPercentile25", "percentPercentile75", "percentPercentile99", "volumeInBillions"}
@@ -47,3 +51,77 @@ def fetch(code, start, request):
         status = json.dumps({"revision": flag, "footnote": footnote}, sort_keys=True) if flag or footnote is not None else None
         rows.append({"observation_date": day, "value": value, "status": status})
     return {"frequency": "D", "unit": unit, "observations": rows}
+
+
+def _parse_gscpi_date(value, datemode=None):
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and datemode is not None:
+        import xlrd
+        y, m, d = xlrd.xldate_as_tuple(value, datemode)[:3]
+        return f"{y:04d}-{m:02d}-{d:02d}"
+    if isinstance(value, str):
+        text = value.strip()
+        for fmt in ("%d-%b-%Y", "%Y-%m-%d", "%m/%d/%Y"):
+            try:
+                return datetime.strptime(text, fmt).date().isoformat()
+            except ValueError:
+                pass
+    return None
+
+
+def fetch_gscpi(code, start, request):
+    """Read the NY Fed Global Supply Chain Pressure Index workbook (.xls or .xlsx)."""
+    if code != "GSCPI":
+        raise ValueError("Unsupported NY Fed GSCPI code; expected 'GSCPI'")
+    raw = request(GSCPI_URL)
+    sheet_name = "GSCPI Monthly Data"
+    rows = []
+    if raw[:4] == b"PK\x03\x04":
+        import openpyxl
+        wb = openpyxl.load_workbook(BytesIO(raw), read_only=True, data_only=True)
+        try:
+            if sheet_name not in wb.sheetnames:
+                raise ValueError(f"NY Fed GSCPI worksheet missing: {sheet_name}")
+            ws = wb[sheet_name]
+            iter_rows = list(ws.iter_rows(values_only=True))
+        finally:
+            wb.close()
+        datemode = None
+    else:
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=raw)
+        if sheet_name not in wb.sheet_names():
+            raise ValueError(f"NY Fed GSCPI worksheet missing: {sheet_name}")
+        ws = wb.sheet_by_name(sheet_name)
+        iter_rows = [[ws.cell_value(r, c) for c in range(min(2, ws.ncols))] for r in range(ws.nrows)]
+        datemode = wb.datemode
+
+    header_found = False
+    for row in iter_rows:
+        if not row or len(row) < 2:
+            continue
+        if not header_found:
+            if str(row[0]).strip() == "Date" and str(row[1]).strip() == "GSCPI":
+                header_found = True
+            continue
+        day = _parse_gscpi_date(row[0], datemode)
+        if day is None:
+            continue
+        if start and day < start:
+            continue
+        raw_val = row[1]
+        if raw_val in ("", None, "NA"):
+            val = None
+        else:
+            if isinstance(raw_val, bool):
+                raise ValueError(f"Invalid NY Fed GSCPI value on {day}")
+            val = float(raw_val)
+            if not math.isfinite(val):
+                raise ValueError(f"Invalid NY Fed GSCPI value on {day}")
+        rows.append({"observation_date": day, "value": val, "status": None})
+    if not header_found or (not rows and not start):
+        raise ValueError("NY Fed GSCPI data missing or unexpected format")
+    return {"frequency": "M", "unit": "standard deviations from average", "observations": rows}

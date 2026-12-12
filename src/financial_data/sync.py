@@ -17,8 +17,8 @@ from . import database, register as _register, validate
 from .api import metadata, search_catalog
 from .providers import (
     alpha_vantage, amundi, aqr, betashares, bis, boe, bundesbank, cboe, cftc_cot, cleveland_fed, cnn, damodaran, dbnomics, ecb, eia, euronext, eurostat,
-    frankfurter, fred, goldprice, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
-    safe_rate, sec_edgar, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
+    frankfurter, fred, goldprice, gpr, insee, ken_french, msci, ny_fed, openfigi, pink_sheet,
+    safe_rate, sec_edgar, shiller, ssga, stockquote, stooq, stoxx, treasury_fiscal, treasury_yields, world_bank,
     yahoo,
 )
 
@@ -62,6 +62,9 @@ PROVIDERS = {
     "bundesbank": bundesbank.fetch,
     "boe": boe.fetch,
     "aqr": aqr.fetch,
+    "shiller": shiller.fetch,
+    "gpr": gpr.fetch,
+    "ny_fed_gscpi": ny_fed.fetch_gscpi,
 }
 
 _MARKET_RULES = {
@@ -84,6 +87,8 @@ _MACRO_RULES = {
     "cleveland_fed": {"shared_http": True},
     "sec_edgar": {"shared_http": True},
     "aqr": {"shared_http": True},
+    "shiller": {"shared_http": True},
+    "gpr": {"shared_http": True},
     "bundesbank": {"check_definition": True, "check_unit": True},
     "cnn_mirror": {"merge_quality": True},
     "amundi": {"merge_quality": True},
@@ -149,7 +154,7 @@ def _request(url, *, payload=None):
             agent = (
                 os.environ.get("SEC_EDGAR_USER_AGENT", "FinancialDataEngine/0.1.0 (contact@financial-data-engine.local)")
                 if url.startswith(("https://data.sec.gov/", "https://www.sec.gov/"))
-                else "Mozilla/5.0" if url.startswith(("https://saferate.com/", "https://goldprice.com/"))
+                else "Mozilla/5.0" if url.startswith(("https://saferate.com/", "https://goldprice.com/", "https://shillerdata.com/"))
                 else requests.utils.default_user_agent() if url.startswith("https://fred.stlouisfed.org/")
                 else "financial-data-engine/0.1.0"
             )
@@ -416,7 +421,7 @@ def _sync_macro(series_id, info, provider, start, end, started, request_shared, 
             raise ValueError(f"{provider} series definition changed; review before syncing")
     if rule.get("check_unit", True) and data["unit"] != info["unit"]:
         raise ValueError("Provider frequency or unit differs from registered definition")
-    quality = validate.observations(data["observations"], relative_moves=provider not in ("ken_french", "aqr"))
+    quality = validate.observations(data["observations"], relative_moves=provider not in ("ken_french", "aqr", "ny_fed_gscpi"))
     rows = _window(data["observations"], "observation_date", start, end)
     if rule.get("merge_quality") and "quality" in data:
         quality.update(data["quality"])

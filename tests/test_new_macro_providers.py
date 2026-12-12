@@ -126,3 +126,124 @@ def test_eurostat_survey_without_unit_dimension():
     assert out["frequency"] == "M"
     assert out["unit"] == "Economic sentiment indicator"
     assert out["observations"][-1] == {"observation_date": "2026-11-01", "value": 95.8, "status": None}
+
+
+class _FakeSheet:
+    def __init__(self, rows, types=None):
+        self._rows = rows
+        self._types = types or {}
+        self.nrows = len(rows)
+        self.ncols = max((len(r) for r in rows), default=0)
+
+    def cell_value(self, r, c):
+        return self._rows[r][c] if c < len(self._rows[r]) else ""
+
+    def cell_type(self, r, c):
+        return self._types.get((r, c), 1)
+
+
+class _FakeBook:
+    def __init__(self, sheets):
+        self._sheets = sheets
+        self.datemode = 0
+
+    def sheet_names(self):
+        return list(self._sheets)
+
+    def sheet_by_name(self, name):
+        return self._sheets[name]
+
+    def sheet_by_index(self, idx):
+        return list(self._sheets.values())[idx]
+
+
+def test_shiller_register_sync_and_shared_http(tmp_path, monkeypatch):
+    from financial_data.providers import shiller
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    fd.init()
+    sheet = _FakeSheet([
+        ["", "", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "", "Earnings Ratio", "Earnings Ratio", ""],
+        ["Date", "S&P Comp. P", "P/E10 or CAPE", "TR P/E10 or TR CAPE", "Excess CAPE Yield"],
+        [2026.1, 7726.69, 40.27, 43.0, 0.0091],
+        [2026.11, 7390.20, 38.37, 40.8, 0.0096],
+        ["", "Footnote", "", "", ""],
+    ])
+    monkeypatch.setattr(shiller.xlrd, "open_workbook", lambda file_contents: _FakeBook({"Data": sheet}))
+    calls = []
+    def fake_req(url):
+        calls.append(url)
+        if "shillerdata.com" in url:
+            return b'<a href="//img1.wsimg.com/downloads/ie_data.xls?ver=123">Download</a>'
+        return b"FAKE_XLS"
+    monkeypatch.setattr(sync_module, "_request", fake_req)
+    fd.register_shiller_series("SHILLER_CAPE", "cape")
+    fd.register_shiller_series("SHILLER_ECY", "excess_cape_yield")
+    results = fd.sync(["SHILLER_CAPE", "SHILLER_ECY"], full=True)
+    assert all(r["status"] == "success" for r in results)
+    assert len(calls) == 2  # 1 landing page + 1 xls shared across both series
+    cape = fd.get("SHILLER_CAPE")
+    assert cape.loc["2026-10-01"] == pytest.approx(40.27)
+    assert cape.loc["2026-11-01"] == pytest.approx(38.37)
+    assert fd.get("SHILLER_ECY").loc["2026-11-01"] == pytest.approx(0.0096)
+
+
+def test_gpr_monthly_and_daily_sync_with_shared_http(tmp_path, monkeypatch):
+    import xlrd as _xlrd
+    from financial_data.providers import gpr
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    fd.init()
+    monthly_sheet = _FakeSheet(
+        [
+            ["month", "GPR", "GPRH"],
+            [1.0, "", 87.93],          # 1900-01-01 (Excel 1900 ambiguous serial < 61)
+            [46327.0, 119.04, 104.63],  # 2026-11-01 in Excel serial date (1900 system)
+        ],
+        types={(1, 0): _xlrd.XL_CELL_DATE, (2, 0): _xlrd.XL_CELL_DATE},
+    )
+    daily_sheet = _FakeSheet([
+        ["DAY", "GPRD", "GPRD_ACT", "GPRD_THREAT", "GPRD_MA30"],
+        ["20261206", 128.46, 164.66, 91.56, 135.28],
+        ["20261207", 167.10, 254.78, 114.43, 138.67],
+    ])
+    def fake_open(file_contents):
+        return _FakeBook({"Sheet1": daily_sheet if file_contents == b"DAILY" else monthly_sheet})
+    monkeypatch.setattr(gpr.xlrd, "open_workbook", fake_open)
+    calls = []
+    def fake_req(url):
+        calls.append(url)
+        return b"DAILY" if "daily" in url else b"MONTHLY"
+    monkeypatch.setattr(sync_module, "_request", fake_req)
+    fd.register_gpr_series("GPR_MONTHLY", "gpr")
+    fd.register_gpr_series("GPR_HISTORICAL", "gprh")
+    fd.register_gpr_series("GPR_DAILY", "gprd")
+    results = fd.sync(["GPR_MONTHLY", "GPR_HISTORICAL", "GPR_DAILY"], full=True)
+    assert all(r["status"] == "success" for r in results)
+    assert len(calls) == 2  # 1 monthly xls + 1 daily xls shared
+    assert fd.get("GPR_MONTHLY").loc["2026-11-01"] == pytest.approx(119.04)
+    assert fd.get("GPR_HISTORICAL").loc["1900-01-01"] == pytest.approx(87.93)
+    assert fd.get("GPR_DAILY").loc["2026-12-07"] == pytest.approx(167.10)
+
+
+def test_ny_fed_gscpi_supports_xlsx_and_xls(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path))
+    fd.init()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "GSCPI Monthly Data"
+    ws.append(["Date", "GSCPI"])
+    ws.append(["31-Oct-2026", 1.2423])
+    ws.append(["30-Nov-2026", 1.0787])
+    buf = BytesIO()
+    wb.save(buf)
+    monkeypatch.setattr(sync_module, "_request", lambda url: buf.getvalue())
+    fd.register_ny_fed_gscpi("NYFED_GSCPI")
+    res = fd.sync("NYFED_GSCPI", full=True)[0]
+    assert res["status"] == "success" and res["rows_new"] == 2
+    assert fd.get("NYFED_GSCPI").loc["2026-11-30"] == pytest.approx(1.0787)
+
