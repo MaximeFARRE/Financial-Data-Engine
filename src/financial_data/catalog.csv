@@ -755,6 +755,7 @@ EUR_OVERNIGHT_EONIA_ESTR,EUR overnight EONIA then €STR realized accrual,comput
 SP500_TOTAL_RETURN,S&P 500 total return via StockQuote,stockquote,^SP500TR,D,index points,equity total return,2026-11-27,
 MSCI_WORLD_NET_USD,MSCI World net total return USD,msci,990100/NETR/USD,D,index points,equity total return,2026-11-27,
 MSCI_EUROPE_NET_USD,MSCI Europe net total return USD,msci,990500/NETR/USD,D,index points,equity total return,2026-12-02,
+MSCI_EUROPE_NET_EUR,MSCI Europe Net Total Return EUR,msci,990500/NETR/EUR,D,index points,equity total return,2026-12-11,
 MSCI_EMERGING_MARKETS_NET_USD,MSCI Emerging Markets net total return USD,msci,891800/NETR/USD,D,index points,equity total return,2026-12-02,
 MSCI_EMERGING_MARKETS_IMI_NET_USD,MSCI Emerging Markets IMI net total return USD,msci,664220/NETR/USD,D,index points,equity total return,2026-12-02,
 MSCI_ACWI_NET_USD,MSCI ACWI net total return USD,msci,892400/NETR/USD,D,index points,equity total return,,
