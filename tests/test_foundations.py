@@ -68,6 +68,16 @@ def test_sessions_union_and_metadata(db):
         fd.get_prices("CPI")
 
 
+def test_search_handles_null_metadata(db):
+    all_rows = fd.search("")
+    assert list(all_rows["series_id"]) == ["CPI", "INDEX"]
+    assert all_rows.set_index("series_id")["metadata"].to_dict() == {"CPI": {"note": "fiction"}, "INDEX": None}
+    only_null = fd.search("Index")
+    assert list(only_null["series_id"]) == ["INDEX"]
+    assert only_null.iloc[0]["metadata"] is None
+    assert fd.search("does_not_exist").empty
+
+
 def test_install_import_outside_project(tmp_path):
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
