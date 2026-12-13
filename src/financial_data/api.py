@@ -32,7 +32,7 @@ def search(query):
     """Return matching series metadata, ordered by identifier."""
     with connect() as con:
         result = con.execute("SELECT * FROM series WHERE contains(lower(series_id), lower(?)) OR contains(lower(name), lower(?)) ORDER BY series_id", [query, query]).fetchdf()
-    result["metadata"] = result["metadata"].map(lambda value: json.loads(value) if pd.notna(value) else None)
+    result["metadata"] = result["metadata"].map(lambda value: json.loads(value) if isinstance(value, str) else None)
     return result
 
 

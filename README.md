@@ -6,7 +6,7 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 
 ## Providers connectés et séries récupérées
 
-État de la base locale au 12 décembre 2026 : **1 464 séries actives** (dont 1 462 synchronisées à distance, 1 manuelle et 1 calculée à la lecture) + 236 séries archivées (`discontinued`), réparties sur **44 connecteurs / sources** (41 avec séries actives + 3 connecteurs prêts) :
+État de la base locale au 13 décembre 2026 : **1 469 séries actives** (dont 1 467 synchronisées à distance, 1 manuelle et 1 calculée à la lecture) + 236 séries archivées (`discontinued`), réparties sur **44 connecteurs / sources** (41 avec séries actives + 3 connecteurs prêts) :
 
 | Provider | Type | Séries actives | Archivées (`discontinued`) | Données principales |
 |---|---|---:|---:|---|
@@ -14,7 +14,7 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 | `amundi` | macro | 158 | 0 | NAV ajustées et benchmarks d'ETF UCITS Amundi |
 | `world_bank` | macro | 144 | 0 | Indicateurs macro annuels WDI (12 économies majeures) |
 | `fred_public` | macro | 130 | 0 | Macro US, liquidité Fed, spreads crédit (US HY/IG/CCC + EUR HY), fiscal/PIB/CBO, CPI Shelter/Services/Median/Trimmed, récession, volatilité |
-| `yahoo` | market | 125 | 0 | ETF US/UCITS, futures, `^MOVE`, `DX-Y.NYB`, crypto (OHLCV + `adjusted_close` + corporate actions) |
+| `yahoo` | market | 130 | 0 | ETF US/UCITS (dont `XLK`/`XLE`/`XLU`/`SPYG`/`SPYV`), futures, `^MOVE`, `DX-Y.NYB`, crypto (OHLCV + `adjusted_close` + corporate actions) |
 | `msci` | macro | 96 | 0 | Indices actions Net Total Return quotidiens (zones, pays, secteurs, facteurs, EUR hedged) |
 | `ken_french` | macro | 67 | 0 | Facteurs Fama-French et portefeuilles de recherche quotidiens |
 | `sec_edgar` | macro | 60 | 0 | Fondamentaux XBRL US (revenus, résultat opérationnel/net, OCF, bilan, dette, actions) |
@@ -54,7 +54,7 @@ Bibliothèque Python **simple, locale et réutilisable** pour collecter, stocker
 | `alpha_vantage` | market | 0 | 0 | Connecteur prêt (`compact` vérifié ; `full` payant) |
 | `insee` | macro | 0 | 0 | Connecteur Melodi prêt (`insee_dimensions`, `register_insee_series`) |
 | `stooq` | market | 0 | 0 | Connecteur prêt (vérification navigateur active sur l'hôte) |
-| **Total** | | **1 464** | **236** | **1 700 séries enregistrées / exposées** |
+| **Total** | | **1 469** | **236** | **1 705 séries enregistrées / exposées** |
 
 ## Démarrage pour un autre projet Python
 
